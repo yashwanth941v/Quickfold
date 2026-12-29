@@ -7,6 +7,8 @@ Click the bookmark to save a new post or edit a saved one. Dismiss the picker to
 - Click a checked folder to leave just that folder. Uncheck **All Bookmarks** to unsave everywhere. This also works with Option-click or Option-Return and always closes the picker.
 - Type to jump to a folder without filtering. ↑ ↓ or Control-P/N move focus. Hold either arrow to cycle through the list. From the first folder, ↑ focuses All Bookmarks. Home or ⌘↑ reaches it from anywhere. Option-↑/↓ pages through long lists. Return saves to one folder or unchecks the selected folder. Escape closes.
 
+The picker opens once X supplies the folder rows and dismisses its own sheet. A slow connection can delay opening. Quickfold rechecks each choice in X before applying it.
+
 Moves use separate X actions. If interrupted, the post may remain in multiple folders. Reopen the picker to check.
 
 The toolbar popup includes **Show views instead of Grok**. It defaults to off. Quickfold uses counts exposed by X in the action label. Otherwise it hides that slot and spaces the remaining actions across the row.

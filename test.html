@@ -77,7 +77,7 @@ $('[aria-label=Share]').onclick=()=>{
   if(getComputedStyle(d).opacity!=='0') flash=true
   const close=()=>{d.remove();dim.remove();route(initial);$('[aria-label=Share]').focus()}
   d.querySelector('[aria-label]').onclick=close
-  if (mode==='Late') setTimeout(()=>d.firstChild.insertAdjacentHTML('beforeend','<button aria-pressed="false">Delayed</button>'),180)
+  if (mode==='Late') setTimeout(()=>d.firstChild.insertAdjacentHTML('beforeend','<button aria-pressed="false">Delayed</button>'),900)
   for(const name of (mode==='Late'?[]:sets[mode]||sets['Demo data'])){
     const row=document.createElement('button')
     row.textContent=name
@@ -95,12 +95,12 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=13"></script>
+<script src="extension/quickfold.js?v=14"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
  key(mark,'ArrowDown')
- await delay(130)
+ await delay(mode==="Late"?1100:mode==="Empty"?3700:130)
  if(!shadow?.host.isConnected)throw Error('missing picker '+mode+' at write '+writes)
  return shadow.activeElement
 }
@@ -131,7 +131,7 @@ async function run(){
  await delay(390)
  assert(saves===1 && shadow.host.isConnected && mark.ariaPressed==='true','one click saves and opens')
  assert(document.elementFromPoint(2,2).matches('.qf-shield'),'outside pointer is isolated from timeline '+document.elementFromPoint(2,2).className)
- assert(getComputedStyle($('.dim')).opacity==='0','sibling dimmer suppressed')
+ assert(!$('.dim') && !$('[role=dialog]') && !document.documentElement.classList.contains('qf-mask'),'native backdrop removed before picker opens')
  const typography=getComputedStyle(shadow.activeElement)
  assert(shadow.host.offsetWidth===204 && shadow.activeElement.offsetHeight===40 && typography.fontFamily.includes('TwitterChirp') && typography.fontWeight==='700' && typography.fontSize==='15px' && typography.lineHeight==='20px' && typography.letterSpacing==='-0.2px','native Share geometry and type')
  assert(getComputedStyle(shadow.activeElement).transitionDuration==='0s','instant row highlight')
@@ -205,7 +205,7 @@ async function run(){
  type('ex')
  shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
  await delay(510)
- assert(membership.has('Existing') && membership.size===3 && samePanel.isConnected && $('[role=dialog]').inert && shadow.activeElement===folder('Existing') && folder('Existing').ariaPressed==='true','Option-Enter adds in place')
+ assert(membership.has('Existing') && membership.size===3 && samePanel.isConnected && !$('[role=dialog]') && shadow.activeElement===folder('Existing') && folder('Existing').ariaPressed==='true','Option-Enter adds in place')
  shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
  await delay(510)
  assert(!membership.has('Existing') && membership.size===2 && samePanel.isConnected,'Option-Enter unchecks in place')
@@ -214,8 +214,11 @@ async function run(){
  await delay(1750)
  assert(membership.size===1 && membership.has('Sample') && !removedOther() && !samePanel.isConnected,'move replaces all prior folders')
  mode='Late'
- await start()
- assert(shadow.querySelector('small')?.textContent==='Loading folders…','no false empty state')
+ const pending=start()
+ await delay(720)
+ assert(!document.querySelector('.qf-panel'),'no intermediate picker while rows load')
+ await pending
+ assert(!shadow.querySelector('small'),'no false empty state')
  type('del')
  await delay(170)
  assert(shadow.activeElement===folder('Delayed'),'delayed list')
@@ -262,10 +265,11 @@ async function run(){
  await start()
  const before=writes
  const original=folder('Ideas')
- document.querySelector('[role=dialog] [aria-pressed]').setAttribute('aria-pressed','true')
+ membership.add('Ideas')
  original.click()
  await delay(110)
  assert(writes===before,'stale folder cannot toggle')
+ membership.delete("Ideas")
  fail=true
  await start()
  folder('Ideas').click()

@@ -195,7 +195,7 @@
       forwarding=el
       try { el.click() } finally { forwarding=null }
       await until(ctx,()=>state(ctx.mark())===save)
-      await wait(180)
+      if (!save) await wait(180)
       if (!ctx.valid() || state(ctx.mark())!==save) throw Error()
       if (save && !ctx.skipPicker) openAfter=true
     } catch {
@@ -220,7 +220,7 @@
       if (e.key==='Escape') ctx.escaped=true
       if (choosing || !e.isTrusted) return
       if (e.composedPath().some(el=>el.classList?.contains('qf-panel')) && e.type==='pointerdown') return
-      if (sent && e.type==='keydown' && e.key!=='Escape') {
+      if ((sent || e.key==='Enter' || e.key===' ') && e.type==='keydown' && e.key!=='Escape') {
         e.preventDefault()
         e.stopImmediatePropagation()
         return
@@ -247,12 +247,30 @@
       owned = await until(ctx,()=>one(all(dialog).filter(box=>location.pathname===ctx.route && visible(box) &&
         /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box)) &&
         (rows(box).length || /Create a new Bookmark Folder/i.test(label(box))))))
+      // X sends the shell before folder rows. Never paint that intermediate state.
+      for (let i=0;i<100 && !rows(owned).length;i++) {
+        if (!ctx.valid() || ctx.cancelled || !visible(owned)) throw Error()
+        await wait(32)
+      }
       return owned
     }
     function closeOwned() {
       if (location.pathname!==ctx.route || !ctx.valid()) return
       const box = owned?.isConnected ? owned : one(all(dialog).filter(el=>/Add to Folder/i.test(label(el))))
       box?.querySelector('button[aria-label="Close"]')?.click()
+    }
+    // Only retain the visible choices for the lifetime of this picker.
+    // Closing the native dialog releases its overlay, focus trap and scroll lock.
+    async function snapshot(box) {
+      const folders=rows(box).map(row=>{
+        const pressed=row.getAttribute('aria-pressed')
+        return {name:label(row),pressed,checked:pressed==='true'}
+      })
+      closeOwned()
+      await until(ctx,()=>location.href===ctx.page && !document.querySelector(dialog+','+menu))
+      if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
+      mask.remove('qf-mask')
+      return folders
     }
     // Some layouts put a separate scrim at the root, outside the dialog branch.
     const dimmers=new Set()
@@ -280,7 +298,7 @@
     window.addEventListener('keydown',interrupt,true)
     window.addEventListener('pointerdown',interrupt,true)
     try {
-      const initial = await open()
+      const initial = await snapshot(await open())
       dismiss()
       choosing = true
       remove=await picker(initial,ctx,update)
@@ -309,15 +327,17 @@
         } else ctx.mark()?.focus({preventScroll:true})
       }
     }
-    async function update(box,choice) {
+    async function update(choice) {
       choosing=false
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
-      if (location.pathname!==ctx.route || one(all(dialog))!==box) throw Error()
+      if (location.href!==ctx.page || document.querySelector(dialog+','+menu)) throw Error()
       if (choice.remove) return
-      const {name,row,pressed,checked,additive}=choice
+      mask.add('qf-mask')
+      const box=await open()
+      const {name,pressed,checked,additive}=choice
       const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
-      if (find(box,name)!==row || !['true','false'].includes(pressed) ||
-          row.getAttribute('aria-pressed')!==pressed) throw Error()
+      if (!['true','false'].includes(pressed) ||
+          find(box,name)?.getAttribute('aria-pressed')!==pressed) throw Error()
       const previous = checked || additive ? [] : choice.previous
       const selected = el=>el?.getAttribute('aria-pressed')==='true'
       if (previous.some(key=>!selected(find(box,key)))) throw Error()
@@ -348,9 +368,10 @@
         await toggle(key,false)
         if (!selected(find(current,name))) throw Error()
       }
+      const folders=additive ? await snapshot(current) : null
       sent=false
       choosing=true
-      return current
+      return folders
     }
   }
   // Measure layout before X unmounts Share. offsetWidth/Height ignore its opening transform.
@@ -387,22 +408,37 @@
     }
     return result
   }
-  function picker(box,ctx,update) {
+  function picker(initial,ctx,update) {
     return new Promise((resolve,reject)=>{
       const panel = document.createElement('div')
       panel.className = 'qf-panel'
       panel.popover = 'manual'
       const shadow = panel.attachShadow({mode:'closed'})
       const night = dark()
+      // Use locally installed SF Symbols on Mac, with portable keyboard labels elsewhere.
+      const sf = navigator.platform.startsWith('Mac') && (() => {
+        const probe=document.createElement('canvas').getContext('2d')
+        if (!probe) return false
+        probe.font='15px "SF Pro Text", system-ui'
+        return probe.measureText('\u{100195}').width!==probe.measureText('\u{10fffd}').width
+      })()
+      const option = sf ? '\u{100195}' : '⌥'
+      const arrows = sf ? '\u{10018f}' : '↑↓'
       shadow.innerHTML = `
         <style>
           :host{color-scheme:${night?'dark':'light'}}
           button{display:flex;align-items:center;gap:var(--gap,12px);box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 var(--inset);height:var(--row-height);letter-spacing:inherit;font-feature-settings:inherit;text-align:start;border-radius:var(--row-radius);corner-shape:var(--shape);cursor:pointer;outline:none}
           button:before{content:"";box-sizing:border-box;flex:none;width:var(--icon,18px);height:var(--icon,18px);border:1px solid #8889;border-radius:4px}
           button[aria-pressed=true]:before{content:"✓";background:${night?'#e7e9ea':'#0f1419'};color:${night?'#141414':'white'};border:0;text-align:center;font:bold 13px/var(--icon,18px) system-ui}
-          footer{display:flex;align-items:center;gap:5px;padding:7px 5px 3px;border-top:1px solid #8883;font-size:11px;line-height:16px;font-weight:500;white-space:nowrap}
+          header:after,footer:before{content:"";display:block;height:1px;background:#8883;margin-inline:var(--inset)}
+          header:after{margin-block:3px}
+          footer{position:relative;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:8px var(--inset) 4px;font:500 11px/18px system-ui;white-space:nowrap}
+          footer:before{position:absolute;inset:1px 0 auto}
+          footer span:not([hidden]){display:inline-flex;align-items:center;gap:3px}
+          footer:not(:has(output kbd)) span:last-child{display:none}
           footer span{opacity:.8}
-          kbd{font:inherit;font-weight:550;background:#8882;border:1px solid #8883;border-radius:4px;padding:0 3px}
+          kbd{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;font:500 11px/1 "SF Pro Text",-apple-system,BlinkMacSystemFont,system-ui;min-width:17px;height:17px;padding:0 3px;letter-spacing:0;background:#8882;box-shadow:inset 0 0 0 1px #8883;border-radius:4px}
+          output:has(kbd){flex:none;overflow:visible}
           bdi,output{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
           output{opacity:.82}
           button:disabled{opacity:.5;cursor:default}
@@ -413,29 +449,28 @@
         </style>
         <header><button type="button" aria-pressed="true" title="Remove bookmark"><bdi>All Bookmarks</bdi></button></header>
         <section role="group" aria-label="Folders" tabindex="-1"></section>
-        <footer><output aria-live="polite"></output><span></span><span title="Toggle this folder and keep the menu open"><kbd>⌥↵</kbd> Keep open</span></footer>`
+        <footer><output aria-live="polite"></output><span></span><span title="Toggle this folder and keep the menu open"><kbd aria-label="Option Return">${option}↩︎</kbd> Stay</span></footer>`
       const list=shadow.querySelector('section')
       const echo=shadow.querySelector('output')
       const action=shadow.querySelector('footer span')
       const add=shadow.querySelector('footer span:last-child')
       const allBookmarks=shadow.querySelector('header button')
-      allBookmarks.onclick=()=>finish({remove:true})
+      allBookmarks.onclick=e=>{
+        e.preventDefault()
+        finish({remove:true})
+      }
       panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:4px;width:204px;max-width:calc(100vw - 12px);border:1px solid #80808042;border-radius:17px;box-shadow:0 2px 8px #0001;background:' +
         (night?'#141414;color:#f7f7f7':'white;color:#101419')
       for (const [property,value] of Object.entries(ctx.menuStyle)) {
         if (property.startsWith('--')) panel.style.setProperty(property,value)
         else panel.style[property]=value
       }
-      // Keep X's hidden controls out of keyboard and screen reader navigation.
-      // Restore them before invoking a native action or dismissing the dialog.
-      let wasInert=box.inert
-      box.inert=true
       const shield=document.createElement('div')
       shield.className='qf-shield'
       shield.setAttribute('aria-hidden','true')
       document.body.append(shield,panel)
       panel.showPopover()
-      let entries=[], duplicate, saved, buttons=[], query=ctx.query||'', reset
+      let entries=[], duplicate, buttons=[], query=ctx.query||'', reset
       const focus=button=>{
         button.focus({preventScroll:true})
         if (button===allBookmarks) list.scrollTop=0
@@ -449,9 +484,9 @@
         const active=shadow.activeElement
         const checked=active?.ariaPressed==='true'
         const verb=active===allBookmarks?'Unsave':checked?'Uncheck':'Save'
-        action.innerHTML=active===list?'':'<kbd>↵</kbd> '+verb
+        action.innerHTML=active===list?'':'<kbd>↩︎</kbd> '+verb
         add.hidden=active===allBookmarks || active===list
-        if (!query) echo.innerHTML='<kbd>↑↓</kbd>'
+        if (!query) echo.innerHTML=`<kbd aria-label="Up and down">${arrows}</kbd>`
       }
       shadow.addEventListener('focusin',hints)
       function clearQuery() {
@@ -469,28 +504,17 @@
         focus(match||list)
         reset=setTimeout(clearQuery,1100)
       }
-      function readFolders() {
-        const folders = rows(box)
-        const current = state(ctx.mark())
-        if (entries.length===folders.length && saved===current &&
-            folders.every((row,i)=>entries[i].row===row && entries[i].name===label(row) &&
-              entries[i].pressed===row.getAttribute('aria-pressed'))) return
-        saved=current
+      function readFolders(folders) {
+        entries=folders
         const seen=new Set(['All Bookmarks'])
         duplicate=new Set()
-        entries=[]
-        for (const row of folders) {
-          const name=label(row), pressed=row.getAttribute('aria-pressed')
+        for (const {name} of entries) {
           if (seen.has(name)) duplicate.add(name)
           seen.add(name)
-          entries.push({row,name,pressed,checked:pressed==='true'})
         }
         draw()
         position()
       }
-      const watcher = new MutationObserver(readFolders)
-      const observe=()=>watcher.observe(box,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-pressed','aria-disabled','disabled']})
-      observe()
       let done=false, updating=false
       const position = ()=>place(panel,ctx.rect)
       const outside = e => {
@@ -502,13 +526,11 @@
       }
       const timer = setInterval(()=>{
         if (updating) return
-        if (!ctx.valid() || (box && (location.pathname!==ctx.route || !visible(box))) ||
+        if (!ctx.valid() || location.href!==ctx.page || document.querySelector(dialog+','+menu) ||
             !visible(panel) || state(ctx.mark())!==true) finish()
       },100)
       async function finish(choice) {
         if (done || updating) return
-        watcher.disconnect()
-        box.inert=wasInert
         clearTimeout(reset)
         if (choice) {
           updating=true
@@ -518,16 +540,12 @@
             ctx.resume=choice.name
           }
           try {
-            box=await update(box,choice)
+            const folders=await update(choice)
             if (choice.additive && !ctx.cancelled && ctx.valid()) {
               query=''
-              saved=undefined
               panel.removeAttribute('aria-busy')
-              wasInert=box.inert
-              box.inert=true
               updating=false
-              observe()
-              readFolders()
+              readFolders(folders)
               return
             }
           } catch (error) {
@@ -538,6 +556,7 @@
         clearInterval(timer)
         window.removeEventListener('click',outside,true)
         window.removeEventListener('resize',position)
+        window.removeEventListener('scroll',onScroll,true)
         panel.remove()
         shield.remove()
         resolve(!!choice?.remove)
@@ -559,9 +578,8 @@
         }
         if (!fragment.children.length) {
           const msg=document.createElement('small')
-          msg.textContent='Loading folders…'
+          msg.textContent='No folders returned'
           fragment.append(msg)
-          setTimeout(()=>{if (msg.isConnected) msg.textContent='No folders yet'},1200)
         }
         list.replaceChildren(fragment)
         buttons=[allBookmarks,...all('button:enabled',list)]
@@ -613,7 +631,7 @@
         } else return
         e.preventDefault()
       })
-      readFolders()
+      readFolders(initial)
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
         const y=panel.style.transformOrigin.startsWith('bottom')?3:-3
         panel.animate([
@@ -623,6 +641,10 @@
       }
       window.addEventListener('click',outside,true)
       window.addEventListener('resize',position)
+      window.addEventListener('scroll',onScroll,true)
+      function onScroll(e) {
+        if (!updating && (e.target===document || e.target===window)) finish()
+      }
     })
   }
 })()
