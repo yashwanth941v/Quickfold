@@ -10,7 +10,9 @@ nav{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#e
 nav a{white-space:nowrap;font:13px system-ui;text-decoration:none;border-radius:9px}
 nav a[aria-current=true]{background:white;box-shadow:0 1px 3px #0002}
 #layers [role]{background:orange;position:fixed;inset:10%}
-#layers .qf-panel{background:revert}
+#layers [role=menu]{inset:0 auto auto 0;width:196px;padding:4px;background:white;border-radius:16px}
+#layers [role=menuitem]{position:static;background:none;display:block;width:100%;height:40px;padding:0 12px;border-radius:11px;text-align:left;font:700 15px/20px TwitterChirp,"Twitter Chirp",system-ui;letter-spacing:-.2px}
+body[dir=rtl] #layers [role=menu]{background:#141414}
 </style>
 <body><article><a href="/demo/status/1">Quickfold</a> · Sample post
 <div role="group" aria-label="1 reply, 1,284 views"><button aria-label="Explain this post">Grok</button><button aria-label="Bookmark" aria-pressed="false">♡</button><button aria-label="Share">Share</button></div></article>
@@ -58,7 +60,7 @@ const route=path=>history.replaceState(null,'',path)
 $('[aria-label=Share]').onclick=()=>{
  const m=document.createElement('div')
  m.setAttribute('role','menu')
- m.innerHTML='<button role="menuitem">Bookmark to Folder</button>'
+ m.innerHTML='<button role="menuitem"><span>Bookmark to Folder</span></button>'
  $('#layers').append(m)
  if(getComputedStyle(m).opacity!=='0') flash=true
  m.onclick=()=>{
@@ -93,7 +95,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=12"></script>
+<script src="extension/quickfold.js?v=13"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -130,6 +132,8 @@ async function run(){
  assert(saves===1 && shadow.host.isConnected && mark.ariaPressed==='true','one click saves and opens')
  assert(document.elementFromPoint(2,2).matches('.qf-shield'),'outside pointer is isolated from timeline '+document.elementFromPoint(2,2).className)
  assert(getComputedStyle($('.dim')).opacity==='0','sibling dimmer suppressed')
+ const typography=getComputedStyle(shadow.activeElement)
+ assert(shadow.host.offsetWidth===204 && shadow.activeElement.offsetHeight===40 && typography.fontFamily.includes('TwitterChirp') && typography.fontWeight==='700' && typography.fontSize==='15px' && typography.lineHeight==='20px' && typography.letterSpacing==='-0.2px','native Share geometry and type')
  assert(getComputedStyle(shadow.activeElement).transitionDuration==='0s','instant row highlight')
  escape()
  await delay(70)
@@ -163,6 +167,11 @@ async function run(){
  const type=text=>[...text].forEach(press)
  press('ArrowUp')
  assert(shadow.activeElement===remove(),'up reaches All Bookmarks')
+ const repeat=k=>shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,repeat:true,bubbles:true}))
+ repeat('ArrowUp')
+ assert(shadow.activeElement===folder('Places'),'held Up wraps to last folder')
+ for(let i=0;i<11;i++) repeat('ArrowDown')
+ assert(shadow.activeElement===remove() && removed===0,'held Down cycles repeatedly without writing')
  press('ArrowDown')
  assert(shadow.activeElement===folder('Ideas'),'down from All Bookmarks')
  type('pla')

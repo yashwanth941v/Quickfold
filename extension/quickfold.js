@@ -242,11 +242,7 @@
       button.click()
       const item = await until(ctx,()=>one(all('[role=menuitem]').filter(el=>visible(el) && /^Bookmark to Folder$/i.test(label(el)))))
       if (!ctx.valid() || ctx.cancelled) throw Error()
-      // Read the visible menu's typography before X swaps it for its dialog.
-      const text=all('span',item).find(el=>label(el)===label(item)) || item
-      const style=getComputedStyle(text)
-      ctx.font=style.fontFamily
-      ctx.size=Math.max(14,Math.min(16,parseFloat(style.fontSize)||15))
+      ctx.menuStyle=measureMenu(item)
       item.click()
       owned = await until(ctx,()=>one(all(dialog).filter(box=>location.pathname===ctx.route && visible(box) &&
         /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box)) &&
@@ -357,6 +353,40 @@
       return current
     }
   }
+  // Measure layout before X unmounts Share. offsetWidth/Height ignore its opening transform.
+  function measureMenu(item) {
+    const text=all('span',item).reverse().find(el=>label(el)===label(item)) || item
+    const type=getComputedStyle(text), row=getComputedStyle(item)
+    const result={
+      fontFamily:type.fontFamily, fontSize:type.fontSize, fontWeight:type.fontWeight,
+      lineHeight:type.lineHeight, letterSpacing:type.letterSpacing, color:type.color,
+      fontStyle:type.fontStyle, fontFeatureSettings:type.fontFeatureSettings,
+      '--row-height':(item.offsetHeight||40)+'px',
+      '--shape':row.cornerShape||'round',
+      '--row-radius':parseFloat(row.borderRadius)?row.borderRadius:'11px',
+      '--inset':parseFloat(row.paddingInlineStart)?row.paddingInlineStart:'12px'
+    }
+    const icon=item.querySelector('svg')
+    if (icon) {
+      // The Share icon can sit inside a transformed wrapper while the menu opens.
+      // Use its layout margin rather than the animated distance between glyphs.
+      const margin=parseFloat(getComputedStyle(icon).marginInlineEnd)
+      result['--gap']=(margin>0 && margin<=16?margin:12)+'px'
+      result['--icon']=getComputedStyle(icon).width
+    }
+    for (let el=item.parentElement; el && el!==document.body; el=el.parentElement) {
+      if (el.offsetWidth<150 || el.offsetWidth>420) continue
+      const surface=getComputedStyle(el)
+      if (el.matches(menu)) result.width=el.offsetWidth+'px'
+      if (!parseFloat(surface.borderTopLeftRadius) || surface.backgroundColor==='rgba(0, 0, 0, 0)') continue
+      Object.assign(result,{width:el.offsetWidth+'px',backgroundColor:surface.backgroundColor,
+        borderRadius:surface.borderRadius,cornerShape:surface.cornerShape||'round',boxShadow:surface.boxShadow,border:surface.border})
+      const pad=(el.clientWidth-item.offsetWidth)/2
+      if (pad>=0 && pad<16) result.padding=pad+'px'
+      break
+    }
+    return result
+  }
   function picker(box,ctx,update) {
     return new Promise((resolve,reject)=>{
       const panel = document.createElement('div')
@@ -366,12 +396,11 @@
       const night = dark()
       shadow.innerHTML = `
         <style>
-          :host{color-scheme:${night?'dark':'light'};font:600 var(--size)/1.3 var(--font)}
-          button{display:flex;align-items:center;gap:12px;box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 12px;height:40px;text-align:start;border-radius:11px;cursor:pointer;outline:none}
-          header{padding-bottom:3px;border-bottom:1px solid #8883;font-weight:600}
-          button:before{content:"";box-sizing:border-box;flex:none;width:17px;height:17px;border:1px solid #8889;border-radius:4px}
-          button[aria-pressed=true]:before{content:"✓";background:${night?'#e7e9ea':'#0f1419'};color:${night?'#141414':'white'};border:0;text-align:center;font:bold 13px/17px system-ui}
-          footer{display:flex;align-items:center;gap:8px;padding:8px 10px 4px;border-top:1px solid #8883;font-size:12px;font-weight:450;white-space:nowrap}
+          :host{color-scheme:${night?'dark':'light'}}
+          button{display:flex;align-items:center;gap:var(--gap,12px);box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 var(--inset);height:var(--row-height);letter-spacing:inherit;font-feature-settings:inherit;text-align:start;border-radius:var(--row-radius);corner-shape:var(--shape);cursor:pointer;outline:none}
+          button:before{content:"";box-sizing:border-box;flex:none;width:var(--icon,18px);height:var(--icon,18px);border:1px solid #8889;border-radius:4px}
+          button[aria-pressed=true]:before{content:"✓";background:${night?'#e7e9ea':'#0f1419'};color:${night?'#141414':'white'};border:0;text-align:center;font:bold 13px/var(--icon,18px) system-ui}
+          footer{display:flex;align-items:center;gap:5px;padding:7px 5px 3px;border-top:1px solid #8883;font-size:11px;line-height:16px;font-weight:500;white-space:nowrap}
           footer span{opacity:.8}
           kbd{font:inherit;font-weight:550;background:#8882;border:1px solid #8883;border-radius:4px;padding:0 3px}
           bdi,output{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
@@ -379,7 +408,7 @@
           button:disabled{opacity:.5;cursor:default}
           button{transition:none}
           :host(.pointer) button:enabled:hover,:host(:not(.pointer)) button:focus{background:${night?'#222':'#f0f2f3'}}
-          section{outline:none;max-height:min(320px,calc(100dvh - 116px));overflow:auto;overscroll-behavior:contain;margin:3px 0;scrollbar-width:thin}
+          section{outline:none;max-height:min(320px,calc(100dvh - 116px));overflow:auto;overscroll-behavior:contain;margin:0;scrollbar-width:thin}
           small{display:block;padding:6px 8px;opacity:.7;font-size:12px}
         </style>
         <header><button type="button" aria-pressed="true" title="Remove bookmark"><bdi>All Bookmarks</bdi></button></header>
@@ -391,10 +420,12 @@
       const add=shadow.querySelector('footer span:last-child')
       const allBookmarks=shadow.querySelector('header button')
       allBookmarks.onclick=()=>finish({remove:true})
-      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:4px;width:min(248px,calc(100vw - 12px));border:1px solid #80808042;border-radius:17px;box-shadow:0 2px 8px #0001;background:' +
+      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:4px;width:204px;max-width:calc(100vw - 12px);border:1px solid #80808042;border-radius:17px;box-shadow:0 2px 8px #0001;background:' +
         (night?'#141414;color:#f7f7f7':'white;color:#101419')
-      panel.style.setProperty('--font',ctx.font || 'system-ui')
-      panel.style.setProperty('--size',ctx.size+'px')
+      for (const [property,value] of Object.entries(ctx.menuStyle)) {
+        if (property.startsWith('--')) panel.style.setProperty(property,value)
+        else panel.style[property]=value
+      }
       // Keep X's hidden controls out of keyboard and screen reader navigation.
       // Restore them before invoking a native action or dismissing the dialog.
       let wasInert=box.inert
@@ -560,15 +591,18 @@
         if (key==='Escape' || key==='Tab') finish()
         else if (up || down || key==='Home' || key==='End') {
           clearQuery()
-          const step=e.altKey?Math.max(1,Math.floor(list.clientHeight/40)):1
+          const step=e.altKey?Math.max(1,Math.floor(list.clientHeight/(buttons[0].offsetHeight||40))):1
           let next=index<0?0:index+(down?step:-step)
+          // Repeated keydowns use the same wrap as taps. Page jumps still clamp.
+          if (index>=0 && (up || down) && !e.altKey && !e.metaKey)
+            next=(next+buttons.length)%buttons.length
           if (key==='Home' || (up && e.metaKey)) next=0
           if (key==='End' || (down && e.metaKey)) next=buttons.length-1
           focus(buttons[Math.max(0,Math.min(buttons.length-1,next))])
         } else if (e.metaKey || e.ctrlKey) return
         else if (key==='Enter' || (key===' ' && !query)) {
           if (!e.repeat && index>=0)
-            active.dispatchEvent(new MouseEvent('click',{altKey:e.altKey,bubbles:true}))
+            active.dispatchEvent(new MouseEvent('click',{altKey:e.altKey && active!==allBookmarks,bubbles:true}))
         } else if (key==='Backspace') {
           query=query.slice(0,-1)
           if (query) jump()
