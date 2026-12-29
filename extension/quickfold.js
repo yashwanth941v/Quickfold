@@ -461,7 +461,12 @@
           output{opacity:.82}
           button:disabled{opacity:.5;cursor:default}
           button{transition:none}
-          :host(.pointer) button:enabled:hover,:host(:not(.pointer)) button:focus{background:${night?'#222':'#f0f2f3'}}
+          :host(.pointer:not([aria-busy])) button:enabled:hover,
+          :host(:not(.pointer):not([aria-busy])) button:focus,
+          button[aria-busy=true]{background:${night?'#222':'#f0f2f3'}}
+          button[aria-busy=true]::after{content:"";flex:none;width:11px;height:11px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;opacity:.55;animation:spin .75s linear infinite}
+          @keyframes spin{to{transform:rotate(1turn)}}
+          @media(prefers-reduced-motion:reduce){button[aria-busy=true]::after{animation:none}}
           section{outline:none;max-height:min(320px,calc(100dvh - 116px));overflow:auto;overscroll-behavior:contain;margin:0;scrollbar-width:thin}
           small{display:block;padding:6px 8px;opacity:.7;font-size:12px}
         </style>
@@ -548,7 +553,7 @@
         if (!ctx.valid() || location.href!==ctx.page || document.querySelector(dialog+','+menu) ||
             !visible(panel) || state(ctx.mark())!==true) finish()
       },100)
-      async function finish(choice) {
+      async function finish(choice,row) {
         if (done || updating) return
         clearTimeout(reset)
         if (choice) {
@@ -556,12 +561,14 @@
           if (!choice.additive) panel.remove()
           else {
             panel.setAttribute('aria-busy','true')
+            row.setAttribute('aria-busy','true')
             ctx.resume=choice.name
           }
           try {
             const folders=await update(choice)
             if (choice.additive && !ctx.cancelled && ctx.valid()) {
               query=''
+              panel.classList.remove('pointer')
               panel.removeAttribute('aria-busy')
               updating=false
               readFolders(folders)
@@ -591,7 +598,7 @@
           button.setAttribute('aria-pressed',String(checked))
           button.disabled=duplicate.has(name) || !['false','true'].includes(pressed)
           button.title=button.disabled?'Check this folder in X':(checked?'Remove from ':'Save to ')+name
-          button.onclick=e=>finish({...entry,previous,additive:e.altKey})
+          button.onclick=e=>finish({...entry,previous,additive:e.altKey},button)
           fragment.append(button)
         }
         if (!fragment.children.length) {

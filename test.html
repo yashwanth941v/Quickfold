@@ -95,7 +95,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=15"></script>
+<script src="extension/quickfold.js?v=16"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -221,15 +221,30 @@ async function run(){
  function removedOther(){return removed!==1 || mark.ariaPressed!=='true'}
  await start()
  const samePanel=shadow.host
+ const highlight=getComputedStyle(shadow.activeElement).backgroundColor
+ const pendingRow=(name,pressed)=>{
+   const row=folder(name)
+   return shadow.querySelectorAll('button[aria-busy=true]').length===1 &&
+     row.ariaBusy==='true' && row.ariaPressed===pressed &&
+     getComputedStyle(row).backgroundColor===highlight &&
+     getComputedStyle(row,'::after').content!=='none'
+ }
+ const height=samePanel.offsetHeight
+ samePanel.classList.add('pointer')
  folder('Places').dispatchEvent(new MouseEvent('click',{altKey:true}))
- await delay(500)
+ await delay(120)
+ assert(pendingRow('Places','false') && samePanel.offsetHeight===height,'Option-click pins highlight and spinner without resizing')
+ await delay(380)
+ assert(!shadow.querySelector('[aria-busy]') && !samePanel.ariaBusy && getComputedStyle(folder('Places')).backgroundColor===highlight,'spinner clears and highlight stays')
  assert(membership.has('Ideas') && membership.has('Places') && samePanel.isConnected && shadow.activeElement===folder('Places'),'Option-click adds in place')
  type('ex')
  shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
  await delay(510)
  assert(membership.has('Existing') && membership.size===3 && samePanel.isConnected && !$('[role=dialog]') && shadow.activeElement===folder('Existing') && folder('Existing').ariaPressed==='true','Option-Enter adds in place')
  shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
- await delay(510)
+ await delay(110)
+ assert(pendingRow('Existing','true'),'Option-Return keeps checked state until confirmation')
+ await delay(400)
  assert(!membership.has('Existing') && membership.size===2 && samePanel.isConnected,'Option-Enter unchecks in place')
  type('sam')
  press('Enter')
@@ -295,8 +310,9 @@ async function run(){
  membership.delete("Ideas")
  fail=true
  await start()
- folder('Ideas').click()
+ folder('Ideas').dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(4800)
+ assert(!shadow.host.isConnected && !$('.qf-panel'),'failed save clears pending picker')
  assert(membership.has("Sample") && writes===before+1 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
  assert(removed===1 && !document.documentElement.classList.contains('qf-mask'),'no stray removals or residual mask')
  await start()
