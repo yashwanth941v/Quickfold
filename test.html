@@ -1,74 +1,192 @@
-<!doctype html><meta charset=utf-8><title>Quickfold checks</title>
-<body style="font:18px system-ui"><pre id="log"></pre>
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Quickfold checks</title>
+<style>
+body{background:white;margin:0;font:15px system-ui;color:#202326}
+article,pre{margin:5vh auto;width:min(94%,520px);white-space:pre-wrap}
+article{border:1px solid #8884;padding:14px;box-sizing:border-box;border-radius:16px}
+article div{display:flex;align-items:center;justify-content:flex-end;gap:4px}
+button,a{font:inherit;color:inherit;border:0;background:none;padding:8px;cursor:pointer}
+nav{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#eee;color:#222;display:flex;padding:3px;border-radius:12px;max-width:96vw;overflow:auto}
+nav a{white-space:nowrap;font:13px system-ui;text-decoration:none;border-radius:9px}
+nav a[aria-current=true]{background:white;box-shadow:0 1px 3px #0002}
+#layers [role]{background:orange;position:fixed;inset:10%}
+#layers .qf-panel{background:revert}
+</style>
+<body><article><a href="/demo/status/1">Quickfold</a> · Sample post
+<div role="group" aria-label="1 reply, 1,284 views"><button aria-label="Explain this post">Grok</button><button aria-label="Bookmark" aria-pressed="false">♡</button><button aria-label="Share">Share</button></div></article>
+<pre id="log"></pre><div id="layers"></div><nav></nav>
 <script>
-const $ = s => document.querySelector(s)
-const delay = t => new Promise(r=>setTimeout(r,t))
-const assert = (ok,msg) => { if(!ok) throw Error(msg); $('#log').textContent += 'PASS '+msg+'\n' }
-const root = Element.prototype.attachShadow
-let shadow
-Element.prototype.attachShadow = function(opts){return shadow=root.call(this,opts)}
-let writes=0, stored=false, fail=false
-const route = path => history.replaceState(null,'',path)
-function openMenu(){
+const $ = s=>document.querySelector(s), delay=t=>new Promise(r=>setTimeout(r,t))
+const assert=(ok,msg)=>{if(!ok)throw Error(msg);$('#log').textContent+='PASS '+msg+'\n'}
+const attach=Element.prototype.attachShadow
+let shadow, writes=0, saves=0, fail=false, removed=0, flash=false, routeId=1
+Element.prototype.attachShadow=function(opts){return shadow=attach.call(this,opts)}
+const params=new URLSearchParams(location.search), initial=location.href
+let mode=params.get('data')||'Tests'
+const sets={
+ 'Demo data':['Ideas','Existing','Sample','Places'],
+ 'Worst case':['👩🏽‍💻 Inspiration','Q','Đặng Thị Ngọc Hân','تجارب التصميم','customer-feedback-from-enterprise-onboarding','日本語','Design','Design',' ','<b>Literature</b>'],
+ Empty:[],One:['Sample'],'1,000 rows':Array.from({length:1000},(_,i)=>'Archive '+(i+1))
+}
+for(const name of ['Tests',...Object.keys(sets)]){
+ const a=document.createElement('a')
+ a.textContent=name
+ a.href='?data='+encodeURIComponent(name)
+
+ a.setAttribute('aria-current',name===mode)
+ $('nav').append(a)
+}
+window.addEventListener('click',e=>{
+ if(e.target.closest('nav a')){
+   e.stopImmediatePropagation()
+   e.preventDefault()
+   location.href=e.target.closest('a').href
+ }
+},true)
+const membership=new Set(['Existing'])
+const mark=$('[aria-label=Bookmark]')
+function saved(on) {
+ mark.setAttribute('aria-pressed',String(on))
+ mark.setAttribute('aria-label',on?'Remove bookmark':'Bookmark')
+ mark.textContent=on?'♥':'♡'
+}
+mark.onclick=()=>{if(mark.ariaPressed==='true')removed++;else{saves++;saved(true)}}
+const route=path=>history.replaceState(null,'',path)
+$('[aria-label=Share]').onclick=()=>{
  const m=document.createElement('div')
  m.setAttribute('role','menu')
  m.innerHTML='<button role="menuitem">Bookmark to Folder</button>'
- document.body.append(m)
+ $('#layers').append(m)
+ if(getComputedStyle(m).opacity!=='0') flash=true
  m.onclick=()=>{
   m.remove()
-  route('/i/bookmarks/add/1')
+  route('/i/bookmarks/add/'+routeId)
   const d=document.createElement('div')
   d.setAttribute('role','dialog')
-  d.innerHTML='<div>Add to Folder<button aria-label="Close">Close</button><button>All Bookmarks</button><button aria-pressed="true">Existing</button><button aria-pressed="'+stored+'">Sample</button></div>'
-  document.body.append(d)
-  const close=()=>{d.remove();route('/test.html')}
+  d.innerHTML='<div>Add to Folder<button aria-label="Close">Close</button><button>All Bookmarks</button><button>Create a new Bookmark Folder</button></div>'
+  $('#layers').append(d)
+  if(getComputedStyle(d).opacity!=='0') flash=true
+  const close=()=>{d.remove();route(initial)}
   d.querySelector('[aria-label]').onclick=close
-  d.querySelector('[aria-pressed]').onclick=()=>writes+=100
-  d.querySelector('button:last-child').onclick=()=>{writes++;stored=!fail;close()}
+  if (mode==='Late') setTimeout(()=>d.firstChild.insertAdjacentHTML('beforeend','<button aria-pressed="false">Delayed</button>'),180)
+  for(const name of (mode==='Late'?[]:sets[mode]||sets['Demo data'])){
+    const row=document.createElement('button')
+    row.textContent=name
+    row.setAttribute('aria-pressed',membership.has(name))
+    row.onclick=()=>{
+      writes++
+      if(membership.has(name))removed++
+      if(!fail){membership.add(name);saved(true)}
+      close()
+    }
+    d.firstChild.append(row)
+  }
  }
 }
-</script><script src="extension/quickfold.js"></script>
+let change
+window.chrome=window.chrome||{}
+chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
+</script>
+<script src="extension/quickfold.js?v=4"></script>
 <script>
+function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
+async function start() {
+ key(mark,'ArrowDown')
+ await delay(100)
+ if(!shadow?.host.isConnected)throw Error('missing picker '+mode+' at write '+writes)
+ return shadow.querySelector('input')
+}
+const done=async()=>{await delay(520);$('div[role=status]')?.remove()}
 async function run(){
- document.body.insertAdjacentHTML('beforeend','<article><a href="/example/status/1">Post</a><button aria-label="Share" onclick="openMenu()">Share</button></article>')
- await delay(150)
- const trigger=$('.quickfold-open')
- assert(trigger && document.querySelectorAll('.quickfold-open').length===1,'dynamic post')
- async function start(){
-   trigger.click()
-   await delay(70)
-   if(!shadow?.host.isConnected) throw Error('missing picker')
-   return shadow.querySelector('input')
- }
- const enter=input=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))
+ await delay(90)
+ if(mode!=='Tests'){if(params.get('theme')==='dark'){document.body.style.background='black';document.body.style.color='white';document.body.dir='rtl';document.documentElement.style.fontSize='200%'}await start();return}
+ assert($('.qf-meter')?.textContent==='1.3K','compact views')
+ change({views:{newValue:false}},'local')
+ assert(!$('.qf-meter'),'Grok restored')
+ $('article div').ariaLabel='1 reply'
+ change({views:{newValue:true}},'local')
+ assert($('.qf-meter')?.textContent==='','missing views')
+ const another=$('article').cloneNode(true)
+ another.querySelector('.qf-meter').remove()
+ document.body.append(another)
+ await delay(60)
+ assert(another.querySelector('.qf-meter'),'dynamic post')
+ another.remove()
+ mark.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true}))
+ await delay(500)
+ mark.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,isPrimary:true}))
+ assert(shadow?.host.isConnected && saves===0,'hold opens without saving')
+ key(shadow.querySelector('input'),'Escape')
+ await delay(90)
+ mark.click();mark.click()
+ await delay(400)
+ assert(saves===1 && shadow?.host.isConnected && removed===0,'double click saves once')
+ key(shadow.querySelector('input'),'Escape')
+ await delay(80)
+ mark.click()
+ await delay(100)
+ assert(shadow.host.isConnected && removed===0,'saved click opens folders')
+ key(shadow.querySelector('input'),'Enter')
+ await delay(70)
+ assert(saves===1 && removed===0,'All Bookmarks idempotent')
+ saved(false)
+ mode='Late'
+ const late=await start()
+ late.value='del'
+ late.dispatchEvent(new Event('input'))
+ await delay(175)
+ assert(shadow.querySelector('button')?.textContent==='Delayed','async folder load while searching')
+ key(late,'Escape')
+ await delay(60)
+ mode='Empty'
+ key(await start(),'Enter')
+ await done()
+ assert(saves===2 && mark.ariaPressed==='true','empty folders default save')
  for(const theme of ['white','black']){
+   mode='Demo data'
    document.body.style.backgroundColor=theme
    document.body.style.color=theme==='white'?'black':'white'
-   stored=false
+   membership.delete('Sample')
+   saved(theme==='white')
    const t=performance.now()
    const input=await start()
-   assert(shadow.querySelector('button').disabled,theme+' existing folder blocked')
+   assert(shadow.querySelector('button:disabled')?.textContent.includes('Existing'),theme+' existing folder blocked')
    input.value='sam'
    input.dispatchEvent(new Event('input'))
-   enter(input)
-   for(let i=0;i<100&&!$('[role=status]');i++) await delay(20)
-   assert(stored && $('[role=status]')?.innerText.includes('Saved to Sample'),theme+' readback '+Math.round(performance.now()-t)+'ms')
-   $('[role=status]').remove()
+   key(input,'Enter')
+   await delay(480)
+   assert(membership.has('Sample') && $('[role=status]')?.innerText.includes('Saved to Sample'),theme+' readback '+Math.round(performance.now()-t)+'ms')
  }
- stored=false
+ assert(!flash,'no native frames')
+ for(const name of Object.keys(sets)){
+   mode=name
+   const input=await start()
+   const panel=shadow.host
+   assert(panel.scrollWidth<=panel.clientWidth+1 && panel.getBoundingClientRect().bottom<=innerHeight && shadow.querySelectorAll('button').length===sets[name].filter(x=>x.trim()).length+1,name+' layout')
+   if(name==='Worst case')assert(shadow.querySelectorAll('button:disabled').length===2,'duplicate names blocked')
+   input.value='absent'
+   input.dispatchEvent(new Event('input'))
+   assert(!shadow.querySelector('button'),'empty search')
+   key(input,'Escape')
+   await delay(65)
+ }
+ mode='Demo data'
  const input=await start()
+ key(input,'ArrowDown')
  route('/other')
- enter(input)
+ key(input,'Enter')
  await delay(140)
  assert(writes===2,'navigation blocked')
- $('[role=dialog]').remove()
- $('[role=status]')?.remove()
- route('/test.html')
+ $('[role=dialog]')?.remove()
+ route(initial)
  fail=true
- enter(await start())
- await delay(4100)
+ const check=await start()
+ key(check,'ArrowDown')
+ key(check,'Enter')
+ await delay(5000)
  assert(writes===3 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
+ assert(!removed && !document.documentElement.classList.contains('qf-mask'),'no removals or residual mask')
  document.title='PASS Quickfold'
 }
-run().catch(e=>{document.title='FAIL Quickfold';$('#log').textContent+=e.stack})
+run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
 </script>

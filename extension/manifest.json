@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Quickfold for X",
-  "version": "0.1.0",
-  "description": "Open a searchable bookmark folder picker beside a post.",
+  "version": "0.2.0",
+  "description": "One bookmark button. Click to save or hold to choose a folder.",
+  "permissions": ["storage"],
+  "action": { "default_popup": "settings.html", "default_title": "Quickfold settings" },
   "content_scripts": [{
     "matches": ["https://x.com/*", "https://twitter.com/*"],
     "js": ["quickfold.js"]

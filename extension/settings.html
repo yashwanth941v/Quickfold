@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Quickfold</title>
+<style>
+:root{color-scheme:light dark}
+body{width:276px;margin:20px;font:14px/1.46 system-ui;letter-spacing:-.015em}
+strong{font-size:17px}p{opacity:.72;margin:6px 0 16px}
+label{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #8884;padding-top:15px;font-weight:550;cursor:pointer}
+input{appearance:none;width:34px;height:20px;border-radius:12px;background:#8887;margin:0;padding:3px;cursor:pointer}
+input:checked{background:#1686ef}input:before{content:"";display:block;background:white;width:14px;height:14px;border-radius:50%;box-shadow:0 1px 3px #0003;transition:transform .14s ease-out}input:checked:before{transform:translateX(14px)}
+small{display:block;opacity:.7;margin-top:6px}
+@media(prefers-reduced-motion:reduce){input:before{transition:none}}
+</style>
+<strong>Quickfold</strong>
+<p>Click to save. Hold, double-click or press ↓ on the bookmark to pick a folder. Click a filled bookmark to organize it.</p>
+<label>Show views instead of Grok<input type="checkbox" role="switch" disabled></label>
+<small>Counts appear when X includes them on the post.</small>
+<script src="settings.js"></script>

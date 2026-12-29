@@ -1,0 +1,21 @@
+<!doctype html><meta charset=utf-8><title>Layout checks</title><style>iframe{border:1px solid #aaa;display:block;margin:16px}</style>
+<body><script>
+(async()=>{
+ for(const width of [320,520,1200]) for(const theme of ['light','dark']) for(const mode of ['Demo data','Worst case']){
+ const el=document.createElement('iframe')
+ el.width=width
+ el.height=520
+ el.src='test.html?data='+encodeURIComponent(mode)+'&theme='+theme
+ document.body.append(el)
+ await new Promise(r=>el.onload=r)
+ await new Promise(r=>setTimeout(r,280))
+ const panel=el.contentDocument.querySelector('.qf-panel')
+ const bounds=panel?.getBoundingClientRect()
+ if(!bounds || bounds.left<0 || bounds.right>width || bounds.bottom>520 || panel.scrollWidth>panel.clientWidth+1){
+ document.title='FAIL '+[mode,width,theme]
+ return
+ }
+ }
+ document.title='PASS 12 layout checks'
+})()
+</script>
