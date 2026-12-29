@@ -461,8 +461,7 @@
           output{opacity:.82}
           button:disabled{opacity:.5;cursor:default}
           button{transition:none}
-          :host(.pointer:not([aria-busy])) button:enabled:hover,
-          :host(:not(.pointer):not([aria-busy])) button:focus,
+          :host(:not([aria-busy])) button:focus,
           button[aria-busy=true]{background:${night?'#222':'#f0f2f3'}}
           button[aria-busy=true]::after{content:"";flex:none;width:11px;height:11px;border:1.5px solid currentColor;border-right-color:transparent;border-radius:50%;opacity:.55;animation:spin .75s linear infinite}
           @keyframes spin{to{transform:rotate(1turn)}}
@@ -568,7 +567,6 @@
             const folders=await update(choice)
             if (choice.additive && !ctx.cancelled && ctx.valid()) {
               query=''
-              panel.classList.remove('pointer')
               panel.removeAttribute('aria-busy')
               updating=false
               readFolders(folders)
@@ -618,11 +616,16 @@
       })
       for (const type of ['pointerdown','pointerup','mousedown','mouseup','click'])
         panel.addEventListener(type,e=>e.stopPropagation())
-      panel.addEventListener('pointermove',e=>{
-        if (e.movementX || e.movementY) panel.classList.add('pointer')
+      // One active row for mouse and keyboard. Scrolling under a stationary
+      // pointer must not undo an arrow-key step or scroll a partial row.
+      shadow.addEventListener('pointermove',e=>{
+        if (updating || e.pointerType==='touch' || !(e.movementX || e.movementY)) return
+        const row=e.target.closest('button:enabled')
+        if (!row || row===shadow.activeElement) return
+        if (query) clearQuery()
+        row.focus({preventScroll:true})
       })
       shadow.addEventListener('keydown',e=>{
-        panel.classList.remove('pointer')
         e.stopPropagation()
         if (e.isComposing || updating) return
         const key=e.key

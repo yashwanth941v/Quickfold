@@ -95,7 +95,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=16"></script>
+<script src="extension/quickfold.js?v=17"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -187,6 +187,20 @@ async function run(){
  assert(!shadow.querySelector('input') && shadow.activeElement===folder('Ideas'),'first folder focused without search')
  const press=k=>key(shadow.activeElement,k)
  const type=text=>[...text].forEach(press)
+ const hover=(row,movementY=1)=>row.querySelector('bdi').dispatchEvent(
+   new PointerEvent('pointermove',{bubbles:true,composed:true,pointerType:'mouse',movementY}))
+ hover(folder('Sample'))
+ assert(shadow.activeElement===folder('Sample'),'mouse and keyboard share one active row')
+ press('ArrowDown')
+ assert(shadow.activeElement===folder('Places'),'Down continues from hovered folder')
+ hover(folder('Sample'),0)
+ assert(shadow.activeElement===folder('Places'),'stationary mouse leaves keyboard focus alone')
+ hover(folder('Existing'))
+ press('ArrowUp')
+ assert(shadow.activeElement===folder('Ideas'),'Up continues from hovered folder')
+ hover(remove())
+ press('ArrowDown')
+ assert(shadow.activeElement===folder('Ideas') && !removed,'hovering All Bookmarks then Down only navigates')
  press('ArrowUp')
  assert(shadow.activeElement===remove(),'up reaches All Bookmarks')
  const repeat=k=>shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:k,repeat:true,bubbles:true}))
@@ -230,7 +244,7 @@ async function run(){
      getComputedStyle(row,'::after').content!=='none'
  }
  const height=samePanel.offsetHeight
- samePanel.classList.add('pointer')
+ hover(folder('Places'))
  folder('Places').dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(120)
  assert(pendingRow('Places','false') && samePanel.offsetHeight===height,'Option-click pins highlight and spinner without resizing')
