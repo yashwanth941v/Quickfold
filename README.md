@@ -15,7 +15,7 @@ The toolbar popup includes **Show views instead of Grok**. It defaults to off. Q
 
 ## Known issue
 
-If you remove a bookmark and quickly save it again, X may still show the previous folder as checked even when the post is missing from that folder. A dash means the folder is unconfirmed. Select it to check again and save if missing.
+If you remove a bookmark and quickly save it again, X may still show the previous folder as checked even when the post is missing from that folder. For a new save in this tab, Quickfold shows a dash for any checked folder it hasn’t seen you add since that save. Select it to check again and save if missing.
 
 ## Install or update
 
@@ -23,7 +23,7 @@ In a Chromium extensions manager enable developer mode and load the unpacked `ex
 
 ## Scope
 
-Uses the English X timeline, native bookmark control, and Share → Bookmark to Folder. No direct network requests or credentials. Only the views preference is stored on disk. The tab temporarily tracks fresh bookmark IDs and conflicting folder names in memory. Reloading clears this protection, and existing bookmarks rely on X’s displayed state. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
+Uses the English X timeline, native bookmark control, and Share → Bookmark to Folder. No direct network requests or credentials. Only the views preference is stored on disk. The tab temporarily tracks fresh bookmark IDs and folder names confirmed since each save in memory. Reloading clears this protection, and existing bookmarks rely on X’s displayed state. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
 
 ## Browser tests
 

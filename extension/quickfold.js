@@ -182,7 +182,8 @@
     throw Error('Unavailable')
   }
   // A fresh bookmark only confirms All Bookmarks. X can replay old checks
-  // across repeated opens. Keep conflicts in this tab until X clears them.
+  // even after an unchecked read. Trust only folder changes observed since
+  // this save, and still require the current X row to agree.
   const freshSaves=new Map()
   async function changeBookmark(ctx,save) {
     busy = ctx
@@ -197,15 +198,15 @@
       const el=ctx.mark()
       if (!ctx.valid() || location.href!==ctx.page || state(el) !== (!save) ||
           document.querySelector(dialog+','+menu)) throw Error()
+      // Arm before the click in case X replaces the timeline row mid-save.
+      if (save) freshSaves.set(ctx.id,new Set())
       forwarding=el
       try { el.click() } finally { forwarding=null }
       await until(ctx,()=>state(ctx.mark())===save)
       if (!save) await wait(180)
       if (!ctx.valid() || state(ctx.mark())!==save) throw Error()
-      if (save) {
-        freshSaves.set(ctx.id,null)
-        openAfter=!ctx.skipPicker
-      } else freshSaves.delete(ctx.id)
+      if (save) openAfter=!ctx.skipPicker
+      else freshSaves.delete(ctx.id)
     } catch {
       if (!document.hidden && location.href===ctx.page) note('Check All Bookmarks on X')
     } finally {
@@ -268,19 +269,13 @@
     }
     // Closing the native dialog releases its overlay, focus trap and scroll lock.
     async function snapshot(box) {
-      const pending=freshSaves.get(ctx.id)
-      const conflicts=pending ?? new Set()
+      const confirmed=freshSaves.get(ctx.id)
       const folders=rows(box).map(row=>{
         const name=label(row), pressed=row.getAttribute('aria-pressed')
-        if (pending===null && pressed==='true') conflicts.add(name)
-        if (pressed==='false') conflicts.delete(name)
-        const uncertain=conflicts.has(name)
+        if (pressed==='false') confirmed?.delete(name)
+        const uncertain=pressed==='true' && confirmed?.has(name)===false
         return {name,pressed,uncertain,checked:!uncertain && pressed==='true'}
       })
-      if (pending!==undefined && folders.length) {
-        if (conflicts.size) freshSaves.set(ctx.id,conflicts)
-        else freshSaves.delete(ctx.id)
-      }
       closeOwned()
       await until(ctx,()=>location.href===ctx.page && !document.querySelector(dialog+','+menu))
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
@@ -404,10 +399,11 @@
         }
         await until(ctx,()=>location.pathname===ctx.route && visible(current) &&
           state(ctx.mark())===true && find(current,key)?.getAttribute('aria-pressed')===String(on))
+        const confirmed=freshSaves.get(ctx.id)
+        if (on) confirmed?.add(key)
+        else confirmed?.delete(key)
       }
       await toggle(name,!checked)
-      const conflicts=freshSaves.get(ctx.id)
-      if (conflicts?.delete(name) && !conflicts.size) freshSaves.delete(ctx.id)
       for (const key of previous) {
         if (!selected(find(current,name))) throw Error()
         if (find(current,key)?.getAttribute('aria-pressed')==='false') continue

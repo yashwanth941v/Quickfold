@@ -45,7 +45,7 @@ window.addEventListener('click',e=>{
    location.href=e.target.closest('a').href
  }
 },true)
-const membership=new Set(['Existing'])
+const membership=new Set(['Existing']), staleChecks=new Set()
 const mark=$('[aria-label=Bookmark]')
 function saved(on) {
  mark.setAttribute('aria-pressed',String(on))
@@ -81,7 +81,7 @@ $('[aria-label=Share]').onclick=()=>{
   for(const name of (mode==='Late'?[]:sets[mode]||sets['Demo data'])){
     const row=document.createElement('button')
     row.textContent=name
-    row.setAttribute('aria-pressed',membership.has(name))
+    row.setAttribute('aria-pressed',membership.has(name) || staleChecks.has(name))
     row.onclick=()=>{
       writes++
       if(!fail){membership.has(name)?membership.delete(name):membership.add(name);saved(true)}
@@ -95,7 +95,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=19"></script>
+<script src="extension/quickfold.js?v=20"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -225,7 +225,12 @@ async function run(){
  assert(removed===1 && mark.ariaPressed==='true','filled icon cannot unsave')
  if(shadow.host.isConnected)escape()
  await delay(80)
- membership.add('Existing')
+ staleChecks.add('Existing')
+ await start()
+ assert(folder('Existing').ariaPressed==='mixed' && !membership.size,'late stale check after clean re-save never becomes a checkmark')
+ staleChecks.clear()
+ folder('Existing').click()
+ await delay(530)
  mark.click()
  await delay(140)
  assert(shadow.host.isConnected && folder('Existing').ariaPressed==='true' && removed===1,'filled icon opens picker')
@@ -342,8 +347,8 @@ async function run(){
  fail=false
  const priorWrites=writes
  // X returns a previously checked row even though All Bookmarks was cleared.
- membership.add('Existing')
- membership.add('Places')
+ staleChecks.add('Existing')
+ staleChecks.add('Places')
  mark.click()
  await delay(230)
  assert(folder('Existing').ariaPressed==='mixed' && remove().ariaPressed==='true','re-save does not confirm old folders')
@@ -354,23 +359,33 @@ async function run(){
  assert(folder('Existing').ariaPressed==='mixed' && shadow.querySelector('footer').innerText.includes('Save'),'conflict survives reopening')
  press('Enter')
  await delay(900)
- assert(writes===priorWrites && membership.has('Existing') && !document.querySelector('[role=status]'),'stale check causes no write or toast')
+ assert(writes===priorWrites && !membership.size && !document.querySelector('[role=status]'),'stale check causes no write or toast')
  assert(shadow.host.isConnected && shadow.activeElement===folder('Existing') && shadow.querySelector('output').textContent==='Check this folder on X','inline hint preserves picker and focus')
  press('ArrowDown')
  assert(shadow.activeElement===folder('Sample') && shadow.querySelector('output kbd'),'navigation immediately restores shortcuts')
  escape()
  await delay(80)
- membership.delete('Places')
+ staleChecks.delete('Places')
  await start()
  assert(folder('Places').ariaPressed==='false' && writes===priorWrites,'resolved conflict clears on reopen without writes')
  folder('Sample').click()
  await delay(550)
- assert(writes===priorWrites+1 && membership.has('Existing') && membership.has('Sample'),'move never clears an uncertain folder')
+ assert(writes===priorWrites+1 && !membership.has('Existing') && membership.has('Sample'),'move never clears an uncertain folder')
  await start()
- membership.delete('Existing')
+ staleChecks.delete('Existing')
  folder('Existing').dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(550)
  assert(writes===priorWrites+2 && folder('Existing').ariaPressed==='true' && membership.has('Existing'),'confirmed missing row saves once and becomes checked')
+ escape()
+ await delay(80)
+ membership.delete('Existing')
+ await start()
+ assert(folder('Existing').ariaPressed==='false','a later negative read revokes a verified check')
+ escape()
+ await delay(80)
+ staleChecks.add('Existing')
+ await start()
+ assert(folder('Existing').ariaPressed==='mixed' && folder('Sample').ariaPressed==='true' && writes===priorWrites+2,'stale check cannot return after a negative read or affect other folders')
  document.title='PASS Quickfold'
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
