@@ -25,10 +25,17 @@
   css.textContent = `
     html.qf-mask #layers > div:has([role=menu],[role=dialog],[data-testid=Dropdown]),
     html.qf-mask :is([role=menu],[role=dialog],[data-testid=Dropdown]),
-    html.qf-mask [data-testid=mask] {
+    html.qf-mask [data-testid=mask],
+    html.qf-mask #layers [aria-modal=true]:has([role=dialog]) {
       opacity:0!important; pointer-events:none!important; transition:none!important
     }
     .qf-panel {pointer-events:auto!important}
+    html.qf-mask #layers > div:has([role=dialog]){background:transparent!important;backdrop-filter:none!important}
+    .qf-panel::backdrop, html.qf-mask dialog::backdrop {background:transparent!important;backdrop-filter:none!important}
+    html.qf-views .qf-empty{display:none!important}
+    html.qf-views [role=group]:has(.qf-empty){justify-content:space-between!important}
+    html.qf-views [role=group]:has(.qf-empty)>div:not(.qf-empty){flex:0 0 auto!important}
+
     html.qf-views button:has(+ .qf-meter){display:none!important}
     .qf-meter{display:none}
     html.qf-views button + .qf-meter{display:inline-flex;align-items:center;gap:5px;align-self:center;font:13px system-ui;font-variant-numeric:tabular-nums}
@@ -50,10 +57,19 @@
   function meter(post) {
     const grok = one(all('button[aria-label="Explain this post"],button[aria-label="Explain this post with Grok"]',post))
     let el = post.querySelector('.qf-meter')
-    if (!views || !grok || post.querySelector('a[href$="/analytics"]')) return el?.remove()
-    const row = grok.closest('[role=group]')
-    const raw = row?.getAttribute('aria-label')?.match(/([\d,.]+[KMB]?)\s+views?\b/i)?.[1]
-    const count = raw && /^[\d,]+$/.test(raw)
+    const row = grok?.closest('[role=group]')
+    const enabled=views && row && !row.querySelector('a[href$="/analytics"]')
+    const raw = enabled && row.getAttribute('aria-label')?.match(/([0-9][0-9,.]*[KMB]?)\s+views?\b/i)?.[1]
+    // Collapse a dedicated wrapper as well as the icon. Never hide a sibling action.
+    let empty=null
+    if (enabled && !raw) {
+      empty=grok
+      while (empty.parentElement!==row && empty.parentElement.childElementCount===1) empty=empty.parentElement
+    }
+    for (const old of all('.qf-empty',post)) if (old!==empty) old.classList.remove('qf-empty')
+    empty?.classList.add('qf-empty')
+    if (!enabled || !raw) return el?.remove()
+    const count = /^[\d,]+$/.test(raw)
       ? new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(Number(raw.replaceAll(',',''))) : raw
     if (!el || el.previousElementSibling !== grok) {
       el?.remove()
@@ -65,7 +81,7 @@
       grok.after(el)
     }
     if (el.lastChild.textContent !== (count || '')) el.lastChild.textContent = count || ''
-    const title = raw ? raw + ' views' : 'Views · Count unavailable'
+    const title = raw + ' views'
     if (el.title !== title) {
       el.title = title
       el.setAttribute('aria-label',title)
@@ -196,6 +212,12 @@
     const mask = document.documentElement.classList
     const interrupt = e => {
       if (choosing || !e.isTrusted) return
+      if (e.composedPath().some(el=>el.classList?.contains('qf-panel')) && e.type==='pointerdown') return
+      if (sent && e.type==='keydown' && e.key!=='Escape') {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        return
+      }
       if (e.type==='keydown' && e.key!=='Escape' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         // Never let a key hit the invisible native menu during loading.
         e.preventDefault()
@@ -213,6 +235,11 @@
       button.click()
       const item = await until(ctx,()=>one(all('[role=menuitem]').filter(el=>visible(el) && /^Bookmark to Folder$/i.test(label(el)))))
       if (!ctx.valid() || ctx.cancelled) throw Error()
+      // Read the visible menu's typography before X swaps it for its dialog.
+      const text=all('span',item).find(el=>label(el)===label(item)) || item
+      const style=getComputedStyle(text)
+      ctx.font=style.fontFamily
+      ctx.size=Math.max(14,Math.min(16,parseFloat(style.fontSize)||15))
       item.click()
       owned = await until(ctx,()=>one(all(dialog).filter(box=>location.pathname===ctx.route && visible(box) &&
         /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box)) &&
@@ -228,18 +255,28 @@
     window.addEventListener('keydown',interrupt,true)
     window.addEventListener('pointerdown',interrupt,true)
     try {
-      const box = await open()
+      const initial = await open()
       dismiss()
       choosing = true
-      const choice = await picker(box,ctx)
-      choosing = false
-      if (!choice) return
+      remove=await picker(initial,ctx,update)
+    } catch {
+      if (!ctx.cancelled || sent) note(sent?'Unconfirmed · Check the folder on X':'Use Share → Bookmark to Folder on X')
+      else dismiss()
+    } finally {
+      window.removeEventListener('keydown',interrupt,true)
+      window.removeEventListener('pointerdown',interrupt,true)
+      closeOwned()
+      for (let i=0;i<15 && ctx.valid() && (owned?.isConnected || location.pathname===ctx.route);i++) await wait(20)
+      mask.remove('qf-mask')
+      busy = null
+      if (remove && ctx.valid()) await changeBookmark(ctx,false)
+      else if (ctx.valid() && location.href===ctx.page) ctx.mark()?.focus({preventScroll:true})
+    }
+    async function update(box,choice) {
+      choosing=false
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
       if (location.pathname!==ctx.route || one(all(dialog))!==box) throw Error()
-      if (choice.remove) {
-        remove=true
-        return
-      }
+      if (choice.remove) return
       const {name,row,pressed,checked,additive}=choice
       const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
       if (find(box,name)!==row || !['true','false'].includes(pressed) ||
@@ -274,22 +311,13 @@
         await toggle(key,false)
         if (!selected(find(current,name))) throw Error()
       }
-    } catch {
-      if (!ctx.cancelled || sent) note(sent?'Unconfirmed · Check the folder on X':'Use Share → Bookmark to Folder on X')
-      else dismiss()
-    } finally {
-      window.removeEventListener('keydown',interrupt,true)
-      window.removeEventListener('pointerdown',interrupt,true)
-      closeOwned()
-      for (let i=0;i<15 && ctx.valid() && (owned?.isConnected || location.pathname===ctx.route);i++) await wait(20)
-      mask.remove('qf-mask')
-      busy = null
-      if (remove && ctx.valid()) await changeBookmark(ctx,false)
-      else if (ctx.valid() && location.href===ctx.page) ctx.mark()?.focus({preventScroll:true})
+      sent=false
+      choosing=true
+      return current
     }
   }
-  function picker(box,ctx) {
-    return new Promise(resolve=>{
+  function picker(box,ctx,update) {
+    return new Promise((resolve,reject)=>{
       const panel = document.createElement('div')
       panel.className = 'qf-panel'
       panel.popover = 'manual'
@@ -297,36 +325,41 @@
       const night = dark()
       shadow.innerHTML = `
         <style>
-          :host{color-scheme:${night?'dark':'light'};font:13px/1.3 system-ui}
-          button{display:flex;align-items:center;gap:8px;box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 8px;height:30px;text-align:start;border-radius:7px;cursor:pointer;outline:none}
-          header{padding-bottom:3px;border-bottom:1px solid #8883;font-weight:550}
-          button:after{content:"";box-sizing:border-box;flex:none;width:14px;height:14px;border:1px solid #8889;border-radius:4px}
-          button[aria-pressed=true]:after{content:"✓";background:#087dcc;color:white;border:0;text-align:center;font:bold 11px/14px system-ui}
-          footer{display:flex;align-items:center;gap:8px;padding:5px 5px 1px;border-top:1px solid #8883;font-size:11px;white-space:nowrap}
+          :host{color-scheme:${night?'dark':'light'};font:600 var(--size)/1.3 var(--font)}
+          button{display:flex;align-items:center;gap:12px;box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 12px;height:40px;text-align:start;border-radius:11px;cursor:pointer;outline:none}
+          header{padding-bottom:3px;border-bottom:1px solid #8883;font-weight:600}
+          button:before{content:"";box-sizing:border-box;flex:none;width:17px;height:17px;border:1px solid #8889;border-radius:4px}
+          button[aria-pressed=true]:before{content:"✓";background:${night?'#e7e9ea':'#0f1419'};color:${night?'#141414':'white'};border:0;text-align:center;font:bold 13px/17px system-ui}
+          footer{display:flex;align-items:center;gap:8px;padding:8px 10px 4px;border-top:1px solid #8883;font-size:12px;font-weight:450;white-space:nowrap}
           footer span{opacity:.8}
           kbd{font:inherit;font-weight:550;background:#8882;border:1px solid #8883;border-radius:4px;padding:0 3px}
           bdi,output{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-          output{color:${night?'#8cd1ff':'#005b98'}}
+          output{opacity:.82}
           button:disabled{opacity:.5;cursor:default}
-          button:enabled:hover{background:#8881}
-          button:focus{background:${night?'#ffffff20':'#10182010'}}
-          section{outline:none;max-height:min(240px,calc(100dvh - 94px));overflow:auto;overscroll-behavior:contain;margin:3px 0;scrollbar-width:thin}
+          button{transition:background-color .12s ease-out}
+          section:has(button:enabled:hover) button:focus:not(:hover){background:transparent}
+          button:enabled:hover,button:focus{background:${night?'#222':'#f0f2f3'}}
+          section{outline:none;max-height:min(320px,calc(100dvh - 116px));overflow:auto;overscroll-behavior:contain;margin:3px 0;scrollbar-width:thin}
           small{display:block;padding:6px 8px;opacity:.7;font-size:12px}
         </style>
         <header><button type="button" aria-pressed="true" title="Remove bookmark"><bdi>All Bookmarks</bdi></button></header>
         <section role="group" aria-label="Folders" tabindex="-1"></section>
-        <footer><output aria-live="polite"></output><span></span><span title="Keep existing folders"><kbd>⌥↵</kbd> Add</span></footer>`
+        <footer><output aria-live="polite"></output><span></span><span title="Toggle this folder and keep the menu open"><kbd>⌥↵</kbd> Keep open</span></footer>`
       const list=shadow.querySelector('section')
       const echo=shadow.querySelector('output')
       const action=shadow.querySelector('footer span')
       const add=shadow.querySelector('footer span:last-child')
       const allBookmarks=shadow.querySelector('header button')
       allBookmarks.onclick=e=>{if (!e.altKey) finish({remove:true})}
-      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:5px;width:min(244px,calc(100vw - 12px));border:1px solid #8884;border-radius:13px;box-shadow:0 8px 32px #0003;background:' +
-        (night?'#191b1e;color:#f5f6f7':'white;color:#101419')
-      const siblings = [...box.children].filter(node=>!node.inert)
-      for (const node of siblings) node.inert=true
-      box.append(panel)
+      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:4px;width:min(248px,calc(100vw - 12px));border:1px solid #80808042;border-radius:17px;box-shadow:0 3px 14px #0002;background:' +
+        (night?'#141414;color:#f7f7f7':'white;color:#101419')
+      panel.style.setProperty('--font',ctx.font || 'system-ui')
+      panel.style.setProperty('--size',ctx.size+'px')
+      // Keep X's hidden controls out of keyboard and screen reader navigation.
+      // Restore them before invoking a native action or dismissing the dialog.
+      let wasInert=box.inert
+      box.inert=true
+      document.body.append(panel)
       panel.showPopover()
       let entries=[], duplicate, saved, buttons=[], query=ctx.query||'', reset
       const focus=button=>{
@@ -337,9 +370,9 @@
       function hints() {
         const active=shadow.activeElement
         const checked=active?.ariaPressed==='true'
-        const verb=active===allBookmarks?'Unsave':checked?'Uncheck':entries.some(e=>e.checked)?'Move':'Save'
+        const verb=active===allBookmarks?'Unsave':checked?'Uncheck':'Save'
         action.innerHTML=active===list?'':'<kbd>↵</kbd> '+verb
-        add.hidden=checked || active===list
+        add.hidden=active===allBookmarks || active===list
         if (!query) echo.innerHTML='<kbd>↑↓</kbd>'
       }
       shadow.addEventListener('focusin',hints)
@@ -378,31 +411,57 @@
         position()
       }
       const watcher = new MutationObserver(readFolders)
-      watcher.observe(box,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-pressed','aria-disabled','disabled']})
-      let done=false
+      const observe=()=>watcher.observe(box,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-pressed','aria-disabled','disabled']})
+      observe()
+      let done=false, updating=false
       const position = ()=>place(panel,ctx.rect)
       const outside = e => {
-        if (!e.composedPath().includes(panel)) {
+        if (!updating && !e.composedPath().includes(panel)) {
           e.preventDefault()
           e.stopImmediatePropagation()
           finish()
         }
       }
       const timer = setInterval(()=>{
+        if (updating) return
         if (!ctx.valid() || (box && (location.pathname!==ctx.route || !visible(box))) ||
             !visible(panel) || state(ctx.mark())!==true) finish()
       },100)
-      function finish(choice) {
-        if (done) return
-        done=true
+      async function finish(choice) {
+        if (done || updating) return
         watcher.disconnect()
-        clearInterval(timer)
+        box.inert=wasInert
         clearTimeout(reset)
+        if (choice) {
+          updating=true
+          if (!choice.additive) panel.remove()
+          else {
+            panel.setAttribute('aria-busy','true')
+            ctx.resume=choice.name
+          }
+          try {
+            box=await update(box,choice)
+            if (choice.additive && !ctx.cancelled && ctx.valid()) {
+              query=''
+              saved=undefined
+              panel.removeAttribute('aria-busy')
+              wasInert=box.inert
+              box.inert=true
+              updating=false
+              observe()
+              readFolders()
+              return
+            }
+          } catch (error) {
+            reject(error)
+          }
+        }
+        done=true
+        clearInterval(timer)
         window.removeEventListener('click',outside,true)
         window.removeEventListener('resize',position)
         panel.remove()
-        for (const node of siblings) node.inert=false
-        resolve(choice)
+        resolve(!!choice?.remove)
       }
       function draw() {
         const fragment = document.createDocumentFragment()
@@ -415,8 +474,8 @@
           button.lastChild.textContent=name
           button.setAttribute('aria-pressed',String(checked))
           button.disabled=duplicate.has(name) || !['false','true'].includes(pressed)
-          button.title=button.disabled?'Check this folder in X':(checked?'Remove from ':previous.length?'Move to ':'Add to ')+name
-          button.onclick=e=>{if (!e.altKey || !checked) finish({...entry,previous,additive:e.altKey})}
+          button.title=button.disabled?'Check this folder in X':(checked?'Remove from ':'Save to ')+name
+          button.onclick=e=>finish({...entry,previous,additive:e.altKey})
           fragment.append(button)
         }
         if (!fragment.children.length) {
@@ -427,12 +486,13 @@
         list.replaceChildren(fragment)
         buttons=[allBookmarks,...all('button:enabled',list)]
         if (query) jump()
-        else if (prior!==allBookmarks) focus(buttons.slice(1).find(b=>b.textContent===prior?.textContent)||buttons[1]||list)
+        else if (prior!==allBookmarks) focus(buttons.slice(1).find(b=>b.textContent===(ctx.resume||prior?.textContent))||buttons[1]||list)
+        ctx.resume=null
         hints()
       }
       shadow.addEventListener('keydown',e=>{
         e.stopPropagation()
-        if (e.isComposing) return
+        if (e.isComposing || updating) return
         const key=e.key
         const active=shadow.activeElement
         const index=buttons.indexOf(active)
@@ -441,14 +501,14 @@
         if (key==='Escape' || key==='Tab') finish()
         else if (up || down || key==='Home' || key==='End') {
           clearQuery()
-          const step=e.altKey?Math.max(1,Math.floor(list.clientHeight/30)):1
+          const step=e.altKey?Math.max(1,Math.floor(list.clientHeight/40)):1
           let next=index<0?0:index+(down?step:-step)
           if (key==='Home' || (up && e.metaKey)) next=0
           if (key==='End' || (down && e.metaKey)) next=buttons.length-1
           focus(buttons[Math.max(0,Math.min(buttons.length-1,next))])
         } else if (e.metaKey || e.ctrlKey) return
         else if (key==='Enter' || (key===' ' && !query)) {
-          if (!e.repeat && index>=0 && !(e.altKey && active.ariaPressed==='true'))
+          if (!e.repeat && index>=0)
             active.dispatchEvent(new MouseEvent('click',{altKey:e.altKey,bubbles:true}))
         } else if (key==='Backspace') {
           query=query.slice(0,-1)

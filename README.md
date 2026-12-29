@@ -3,13 +3,13 @@
 Click the bookmark to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. X handles success notifications.
 
 - Choose a folder to move the post there. Quickfold checks the new selection before clearing previously checked folders.
-- Option-click (Alt-click) to add another folder and keep existing selections.
+- Option-click (Alt-click) or Option-Return to toggle a folder without closing the picker or changing the others.
 - Click a checked folder to leave just that folder. Uncheck **All Bookmarks** to unsave everywhere.
-- Type to jump to a folder without filtering. ↑ ↓ or Control-P/N move focus. From the first folder, ↑ focuses All Bookmarks. Home or ⌘↑ reaches it from anywhere. Option-↑/↓ pages through long lists. Return selects, Option-Return adds, Escape closes.
+- Type to jump to a folder without filtering. ↑ ↓ or Control-P/N move focus. From the first folder, ↑ focuses All Bookmarks. Home or ⌘↑ reaches it from anywhere. Option-↑/↓ pages through long lists. Return saves to one folder or unchecks the selected folder. Escape closes.
 
 Moves use separate X actions. If interrupted, the post may remain in multiple folders. Reopen the picker to check.
 
-The toolbar popup includes **Show views instead of Grok**. It defaults to off. Only counts exposed by X in the action label appear.
+The toolbar popup includes **Show views instead of Grok**. It defaults to off. Quickfold uses counts exposed by X in the action label. Otherwise it hides that slot and spaces the remaining actions across the row.
 
 ## Install or update
 

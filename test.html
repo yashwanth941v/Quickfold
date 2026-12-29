@@ -89,7 +89,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=9"></script>
+<script src="extension/quickfold.js?v=10"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -107,7 +107,10 @@ async function run(){
  assert(!$('.qf-meter'),'Grok restored')
  $('article div').ariaLabel='1 reply'
  change({views:{newValue:true}},'local')
- assert($('.qf-meter')?.textContent==='','missing views')
+ assert(!$('.qf-meter') && getComputedStyle($('.qf-empty')).display==='none','no empty views icon')
+ $('article div').ariaLabel='2 replies, 5,000 views'
+ await delay(80)
+ assert(!$('.qf-empty') && $('.qf-meter')?.textContent==='5K','late count restores meter')
  const another=$('article').cloneNode(true)
  another.querySelector('.qf-meter').remove()
  document.body.append(another)
@@ -177,18 +180,21 @@ async function run(){
  assert(membership.has('Ideas') && membership.size===1 && !removedOther(),'move keeps bookmark')
  function removedOther(){return removed!==1 || mark.ariaPressed!=='true'}
  await start()
+ const samePanel=shadow.host
  folder('Places').dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(500)
- assert(membership.has('Ideas') && membership.has('Places'),'Option-click adds')
- await start()
- key(shadow.activeElement,'ArrowDown')
+ assert(membership.has('Ideas') && membership.has('Places') && samePanel.isConnected && shadow.activeElement===folder('Places'),'Option-click adds in place')
+ type('ex')
  shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
  await delay(510)
- assert(membership.has('Existing') && membership.size===3,'Option-Enter adds')
- await start()
- folder('Sample').click()
+ assert(membership.has('Existing') && membership.size===3 && samePanel.isConnected && $('[role=dialog]').inert && shadow.activeElement===folder('Existing') && folder('Existing').ariaPressed==='true','Option-Enter adds in place')
+ shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
+ await delay(510)
+ assert(!membership.has('Existing') && membership.size===2 && samePanel.isConnected,'Option-Enter unchecks in place')
+ type('sam')
+ press('Enter')
  await delay(1750)
- assert(membership.size===1 && membership.has('Sample') && !removedOther(),'move replaces all prior folders')
+ assert(membership.size===1 && membership.has('Sample') && !removedOther() && !samePanel.isConnected,'move replaces all prior folders')
  mode='Late'
  await start()
  type('del')
