@@ -95,7 +95,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=14"></script>
+<script src="extension/quickfold.js?v=15"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -125,6 +125,16 @@ async function run(){
  another.remove()
  const folder=name=>[...shadow.querySelectorAll('section button')].find(b=>b.querySelector('bdi').textContent===name)
  const remove=()=>shadow.querySelector('header button')
+ const share=$('[aria-label=Share]')
+ const toolbarFocused=()=>[mark,share].includes(document.activeElement)
+ const steadyCursor=()=>{
+   const {x,y,width,height}=mark.getBoundingClientRect()
+   const surface=document.elementFromPoint(x+width/2,y+height/2)
+   if(!surface?.matches('.qf-shield'))return false
+   const style=getComputedStyle(surface,'::before')
+   const dx=x+width/2-parseFloat(style.left), dy=y+height/2-parseFloat(style.top)
+   return style.cursor==='pointer' && dx>0 && dx<parseFloat(style.width) && dy>0 && dy<parseFloat(style.height)
+ }
  const escape=()=>key(shadow.activeElement||shadow.querySelector('section'),'Escape')
  membership.clear()
  mark.click()
@@ -132,6 +142,12 @@ async function run(){
  assert(saves===1 && shadow.host.isConnected && mark.ariaPressed==='true','one click saves and opens')
  assert(document.elementFromPoint(2,2).matches('.qf-shield'),'outside pointer is isolated from timeline '+document.elementFromPoint(2,2).className)
  assert(!$('.dim') && !$('[role=dialog]') && !document.documentElement.classList.contains('qf-mask'),'native backdrop removed before picker opens')
+ assert(!mark.title && mark.ariaDescription==='Edit bookmark folders','edit hint without second tooltip')
+ assert(steadyCursor(),'bookmark keeps pointer in picker')
+ const focusedRow=shadow.activeElement
+ share.focus()
+ await delay(25)
+ assert(shadow.activeElement===focusedRow && focusedRow,'late Share focus returns to the current row')
  const typography=getComputedStyle(shadow.activeElement)
  assert(shadow.host.offsetWidth===204 && shadow.activeElement.offsetHeight===40 && typography.fontFamily.includes('TwitterChirp') && typography.fontWeight==='700' && typography.fontSize==='15px' && typography.lineHeight==='20px' && typography.letterSpacing==='-0.2px','native Share geometry and type')
  assert(getComputedStyle(shadow.activeElement).transitionDuration==='0s','instant row highlight')
@@ -142,7 +158,13 @@ async function run(){
  await start()
  assert(saves===1 && removed===0 && remove().ariaPressed==='true' && shadow.querySelector('footer kbd'),'All Bookmarks is a checked toggle')
  folder('Ideas').click()
- await delay(500)
+ await delay(105)
+ assert(!toolbarFocused() && steadyCursor(),'Share cannot flash focus or change pointer during write')
+ await delay(395)
+ assert(!toolbarFocused() && !$('.qf-shield'),'write ends without refocusing bookmark')
+ share.focus()
+ assert(document.activeElement===share,'normal toolbar focus remains available')
+ share.blur()
  assert(membership.has('Ideas') && !$('[role=status]'),'add folder')
  membership.add('Existing')
  await start()
@@ -216,6 +238,7 @@ async function run(){
  mode='Late'
  const pending=start()
  await delay(720)
+ assert(steadyCursor(),'steady pointer during slow open')
  assert(!document.querySelector('.qf-panel'),'no intermediate picker while rows load')
  await pending
  assert(!shadow.querySelector('small'),'no false empty state')

@@ -34,6 +34,7 @@
     }
     .qf-panel {pointer-events:auto!important}
     .qf-shield{position:fixed;inset:0;z-index:2147483647;background:transparent;pointer-events:auto}
+    .qf-shield::before{content:"";position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h);cursor:pointer}
     html.qf-mask .qf-dimmer{opacity:0!important;transition:none!important;pointer-events:none!important}
     html.qf-mask #layers,html.qf-mask #layers::before,html.qf-mask #layers::after,
     html.qf-mask #layers > div:has([role=dialog]){background:transparent!important;backdrop-filter:none!important;box-shadow:none!important}
@@ -98,8 +99,9 @@
     for (const el of all('article ' + bookmark)) {
       const post = el.closest('article')
       if (!post || !identity(post)) continue
-      const title = state(el) ? 'Edit bookmark folders' : 'Save bookmark'
-      if (el.title !== title) el.title = title
+      // Keep the edit hint accessible without adding a second hover tooltip.
+      const hint = state(el) ? 'Edit bookmark folders' : 'Save bookmark'
+      if (el.ariaDescription !== hint) el.ariaDescription = hint
       meter(post)
     }
   }
@@ -217,7 +219,6 @@
     let sent = false, choosing = false, owned, remove = false
     const mask = document.documentElement.classList
     const interrupt = e => {
-      if (e.key==='Escape') ctx.escaped=true
       if (choosing || !e.isTrusted) return
       if (e.composedPath().some(el=>el.classList?.contains('qf-panel')) && e.type==='pointerdown') return
       if ((sent || e.key==='Enter' || e.key===' ') && e.type==='keydown' && e.key!=='Escape') {
@@ -293,6 +294,31 @@
     const portals=new MutationObserver(records=>{
       if (records.some(record=>record.addedNodes.length && !ctx.post.contains(record.target))) hideBackdrop()
     })
+    // One hit surface across Share, the picker and the final X write. Only
+    // the original bookmark hit area keeps the hand cursor.
+    const shield=document.createElement('div')
+    shield.className='qf-shield'
+    shield.setAttribute('aria-hidden','true')
+    const {left,top,width,height}=ctx.rect
+    shield.style.cssText=`--x:${left}px;--y:${top}px;--w:${width}px;--h:${height}px`
+    document.body.append(shield)
+
+    // X restores Share focus whenever its dialog closes. Release that focus
+    // before paint, without changing normal keyboard focus anywhere else.
+    const releaseToolbar=()=>{
+      const el=document.activeElement
+      if (ctx.post.contains(el) && (el.matches(share) || el===ctx.mark())) el.blur()
+    }
+    const onFocus=e=>{
+      if (!ctx.post.contains(e.target)) return
+      queueMicrotask(()=>{
+        if (document.activeElement!==e.target || !shield.isConnected) return
+        releaseToolbar()
+        if (document.activeElement===document.body && choosing) ctx.restoreRow?.()
+      })
+    }
+    document.addEventListener('focus',onFocus,true)
+    releaseToolbar()
     portals.observe(document.body,{subtree:true,childList:true})
     mask.add('qf-mask')
     window.addEventListener('keydown',interrupt,true)
@@ -313,19 +339,11 @@
       portals.disconnect()
       for (const el of dimmers) el.classList.remove('qf-dimmer')
       mask.remove('qf-mask')
+      document.removeEventListener('focus',onFocus,true)
+      releaseToolbar()
+      shield.remove()
       busy = null
       if (remove && ctx.valid()) await changeBookmark(ctx,false)
-      else if (ctx.valid() && location.href===ctx.page) {
-        if (ctx.escaped) {
-          // X can return focus to Share when its dialog closes.
-          const release=()=>{
-            const active=document.activeElement
-            if (active===ctx.mark() || (ctx.post.contains(active) && active.matches(share))) active.blur()
-          }
-          release()
-          requestAnimationFrame(release)
-        } else ctx.mark()?.focus({preventScroll:true})
-      }
     }
     async function update(choice) {
       choosing=false
@@ -465,10 +483,7 @@
         if (property.startsWith('--')) panel.style.setProperty(property,value)
         else panel.style[property]=value
       }
-      const shield=document.createElement('div')
-      shield.className='qf-shield'
-      shield.setAttribute('aria-hidden','true')
-      document.body.append(shield,panel)
+      document.body.append(panel)
       panel.showPopover()
       let entries=[], duplicate, buttons=[], query=ctx.query||'', reset
       const focus=button=>{
@@ -488,7 +503,11 @@
         add.hidden=active===allBookmarks || active===list
         if (!query) echo.innerHTML=`<kbd aria-label="Up and down">${arrows}</kbd>`
       }
-      shadow.addEventListener('focusin',hints)
+      shadow.addEventListener('focusin',e=>{
+        const row=e.target
+        ctx.restoreRow=()=>{ if (row.isConnected && !updating) focus(row) }
+        hints()
+      })
       function clearQuery() {
         clearTimeout(reset)
         query=''
@@ -558,7 +577,6 @@
         window.removeEventListener('resize',position)
         window.removeEventListener('scroll',onScroll,true)
         panel.remove()
-        shield.remove()
         resolve(!!choice?.remove)
       }
       function draw() {
@@ -598,7 +616,6 @@
       })
       shadow.addEventListener('keydown',e=>{
         panel.classList.remove('pointer')
-        if (e.key==='Escape') ctx.escaped=true
         e.stopPropagation()
         if (e.isComposing || updating) return
         const key=e.key
