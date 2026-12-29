@@ -1,0 +1,74 @@
+<!doctype html><meta charset=utf-8><title>Quickfold checks</title>
+<body style="font:18px system-ui"><pre id="log"></pre>
+<script>
+const $ = s => document.querySelector(s)
+const delay = t => new Promise(r=>setTimeout(r,t))
+const assert = (ok,msg) => { if(!ok) throw Error(msg); $('#log').textContent += 'PASS '+msg+'\n' }
+const root = Element.prototype.attachShadow
+let shadow
+Element.prototype.attachShadow = function(opts){return shadow=root.call(this,opts)}
+let writes=0, stored=false, fail=false
+const route = path => history.replaceState(null,'',path)
+function openMenu(){
+ const m=document.createElement('div')
+ m.setAttribute('role','menu')
+ m.innerHTML='<button role="menuitem">Bookmark to Folder</button>'
+ document.body.append(m)
+ m.onclick=()=>{
+  m.remove()
+  route('/i/bookmarks/add/1')
+  const d=document.createElement('div')
+  d.setAttribute('role','dialog')
+  d.innerHTML='<div>Add to Folder<button aria-label="Close">Close</button><button>All Bookmarks</button><button aria-pressed="true">Existing</button><button aria-pressed="'+stored+'">Sample</button></div>'
+  document.body.append(d)
+  const close=()=>{d.remove();route('/test.html')}
+  d.querySelector('[aria-label]').onclick=close
+  d.querySelector('[aria-pressed]').onclick=()=>writes+=100
+  d.querySelector('button:last-child').onclick=()=>{writes++;stored=!fail;close()}
+ }
+}
+</script><script src="extension/quickfold.js"></script>
+<script>
+async function run(){
+ document.body.insertAdjacentHTML('beforeend','<article><a href="/example/status/1">Post</a><button aria-label="Share" onclick="openMenu()">Share</button></article>')
+ await delay(150)
+ const trigger=$('.quickfold-open')
+ assert(trigger && document.querySelectorAll('.quickfold-open').length===1,'dynamic post')
+ async function start(){
+   trigger.click()
+   await delay(70)
+   if(!shadow?.host.isConnected) throw Error('missing picker')
+   return shadow.querySelector('input')
+ }
+ const enter=input=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter'}))
+ for(const theme of ['white','black']){
+   document.body.style.backgroundColor=theme
+   document.body.style.color=theme==='white'?'black':'white'
+   stored=false
+   const t=performance.now()
+   const input=await start()
+   assert(shadow.querySelector('button').disabled,theme+' existing folder blocked')
+   input.value='sam'
+   input.dispatchEvent(new Event('input'))
+   enter(input)
+   for(let i=0;i<100&&!$('[role=status]');i++) await delay(20)
+   assert(stored && $('[role=status]')?.innerText.includes('Saved to Sample'),theme+' readback '+Math.round(performance.now()-t)+'ms')
+   $('[role=status]').remove()
+ }
+ stored=false
+ const input=await start()
+ route('/other')
+ enter(input)
+ await delay(140)
+ assert(writes===2,'navigation blocked')
+ $('[role=dialog]').remove()
+ $('[role=status]')?.remove()
+ route('/test.html')
+ fail=true
+ enter(await start())
+ await delay(4100)
+ assert(writes===3 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
+ document.title='PASS Quickfold'
+}
+run().catch(e=>{document.title='FAIL Quickfold';$('#log').textContent+=e.stack})
+</script>

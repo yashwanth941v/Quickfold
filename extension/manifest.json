@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Quickfold for X",
+  "version": "0.1.0",
+  "description": "Open a searchable bookmark folder picker beside a post.",
+  "content_scripts": [{
+    "matches": ["https://x.com/*", "https://twitter.com/*"],
+    "js": ["quickfold.js"]
+  }]
+}
