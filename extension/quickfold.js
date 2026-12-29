@@ -297,39 +297,67 @@
       const night = dark()
       shadow.innerHTML = `
         <style>
-          :host{color-scheme:${night?'dark':'light'};font:14px/1.35 system-ui}
-          button{display:flex;align-items:center;gap:10px}
-          header{padding-bottom:4px;border-bottom:1px solid #8883;font-weight:550}
-          input,button{box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:10px 11px;text-align:start}
-          input{outline:none;min-width:0;border-bottom:1px solid #8883}
-          button{border-radius:10px;cursor:pointer}
-          button:after{content:"";box-sizing:border-box;flex:none;width:17px;height:17px;border:1.5px solid #8889;border-radius:5px}
-          button[aria-pressed=true]:after{content:"✓";background:#087dcc;color:white;border:0;text-align:center;font:bold 13px/17px system-ui}
-          footer{display:flex;gap:5px 10px;flex-wrap:wrap;padding:8px 6px 3px;border-top:1px solid #8883;font-size:11px}
-          footer span{white-space:nowrap;opacity:.8}
-          kbd{font:inherit;font-weight:550;background:#8882;border:1px solid #8883;border-radius:4px;padding:1px 4px}
-          input:focus-visible{border-color:#1686ef}
-          bdi{min-width:0;overflow-wrap:anywhere;flex:1}
+          :host{color-scheme:${night?'dark':'light'};font:13px/1.3 system-ui}
+          button{display:flex;align-items:center;gap:8px;box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 8px;height:30px;text-align:start;border-radius:7px;cursor:pointer;outline:none}
+          header{padding-bottom:3px;border-bottom:1px solid #8883;font-weight:550}
+          button:after{content:"";box-sizing:border-box;flex:none;width:14px;height:14px;border:1px solid #8889;border-radius:4px}
+          button[aria-pressed=true]:after{content:"✓";background:#087dcc;color:white;border:0;text-align:center;font:bold 11px/14px system-ui}
+          footer{display:flex;align-items:center;gap:8px;padding:5px 5px 1px;border-top:1px solid #8883;font-size:11px;white-space:nowrap}
+          footer span{opacity:.8}
+          kbd{font:inherit;font-weight:550;background:#8882;border:1px solid #8883;border-radius:4px;padding:0 3px}
+          bdi,output{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+          output{color:${night?'#8cd1ff':'#005b98'}}
           button:disabled{opacity:.5;cursor:default}
-          button[aria-pressed=true]{color:${night?'#72c6ff':'#0065a9'}}
-          input:focus + section:not(:hover) .first,button:enabled:hover,button:focus-visible{background:#8882;outline:none}
-          section{outline:none;max-height:min(268px,calc(100dvh - 182px));overflow:auto;overscroll-behavior:contain;margin:4px 0}
-          small{display:block;padding:10px 11px;opacity:.7;font-size:13px}
+          button:enabled:hover{background:#8881}
+          button:focus{background:${night?'#ffffff20':'#10182010'}}
+          section{outline:none;max-height:min(240px,calc(100dvh - 94px));overflow:auto;overscroll-behavior:contain;margin:3px 0;scrollbar-width:thin}
+          small{display:block;padding:6px 8px;opacity:.7;font-size:12px}
         </style>
         <header><button type="button" aria-pressed="true" title="Remove bookmark"><bdi>All Bookmarks</bdi></button></header>
-        <input aria-label="Search folders" placeholder="Search folders…" autocomplete="off">
         <section role="group" aria-label="Folders" tabindex="-1"></section>
-        <footer><span><kbd>↑↓</kbd> Navigate</span><span><kbd>↵</kbd> Select</span><span title="Option-click or Option-Enter keeps existing folders"><kbd>⌥</kbd> Add too</span></footer>`
-      const input=shadow.querySelector('input'), list=shadow.querySelector('section')
+        <footer><output aria-live="polite"></output><span></span><span title="Keep existing folders"><kbd>⌥↵</kbd> Add</span></footer>`
+      const list=shadow.querySelector('section')
+      const echo=shadow.querySelector('output')
+      const action=shadow.querySelector('footer span')
+      const add=shadow.querySelector('footer span:last-child')
       const allBookmarks=shadow.querySelector('header button')
-      allBookmarks.onclick=()=>finish({remove:true})
-      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:7px;width:min(290px,calc(100vw - 12px));border:1px solid #8884;border-radius:18px;box-shadow:0 8px 32px #0003;background:' +
+      allBookmarks.onclick=e=>{if (!e.altKey) finish({remove:true})}
+      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:5px;width:min(244px,calc(100vw - 12px));border:1px solid #8884;border-radius:13px;box-shadow:0 8px 32px #0003;background:' +
         (night?'#191b1e;color:#f5f6f7':'white;color:#101419')
       const siblings = [...box.children].filter(node=>!node.inert)
       for (const node of siblings) node.inert=true
       box.append(panel)
       panel.showPopover()
-      let entries=[], duplicate, saved
+      let entries=[], duplicate, saved, buttons=[], query=ctx.query||'', reset
+      const focus=button=>{
+        button.focus({preventScroll:true})
+        if (button===allBookmarks) list.scrollTop=0
+        else if (button!==list) button.scrollIntoView({block:'nearest'})
+      }
+      function hints() {
+        const active=shadow.activeElement
+        const checked=active?.ariaPressed==='true'
+        const verb=active===allBookmarks?'Unsave':checked?'Uncheck':entries.some(e=>e.checked)?'Move':'Save'
+        action.innerHTML=active===list?'':'<kbd>↵</kbd> '+verb
+        add.hidden=checked || active===list
+        if (!query) echo.innerHTML='<kbd>↑↓</kbd>'
+      }
+      shadow.addEventListener('focusin',hints)
+      function clearQuery() {
+        clearTimeout(reset)
+        query=''
+        hints()
+      }
+      function jump() {
+        clearTimeout(reset)
+        const term=query.toLowerCase()
+        const folders=buttons.slice(1)
+        const match=folders.find(b=>b.textContent.toLowerCase().startsWith(term)) ||
+          folders.find(b=>b.textContent.toLowerCase().includes(term))
+        echo.textContent=match?query:'No match'
+        focus(match||list)
+        reset=setTimeout(clearQuery,1100)
+      }
       function readFolders() {
         const folders = rows(box)
         const current = state(ctx.mark())
@@ -369,6 +397,7 @@
         done=true
         watcher.disconnect()
         clearInterval(timer)
+        clearTimeout(reset)
         window.removeEventListener('click',outside,true)
         window.removeEventListener('resize',position)
         panel.remove()
@@ -378,60 +407,62 @@
       function draw() {
         const fragment = document.createDocumentFragment()
         const previous=entries.filter(item=>item.checked).map(item=>item.name)
-        const query=input.value.trim().toLowerCase()
+        const prior=shadow.activeElement
         for (const entry of entries) {
           const {name,checked,pressed}=entry
-          if (!name.toLowerCase().includes(query)) continue
           const button=document.createElement('button')
           button.innerHTML='<bdi></bdi>'
           button.lastChild.textContent=name
           button.setAttribute('aria-pressed',String(checked))
           button.disabled=duplicate.has(name) || !['false','true'].includes(pressed)
           button.title=button.disabled?'Check this folder in X':(checked?'Remove from ':previous.length?'Move to ':'Add to ')+name
-          button.onclick=e=>finish({...entry,previous,additive:e.altKey})
+          button.onclick=e=>{if (!e.altKey || !checked) finish({...entry,previous,additive:e.altKey})}
           fragment.append(button)
         }
         if (!fragment.children.length) {
           const msg=document.createElement('small')
-          msg.textContent=query?'No matching folders':'No folders yet'
+          msg.textContent='No folders yet'
           fragment.append(msg)
         }
         list.replaceChildren(fragment)
-        const first=list.querySelector('button:enabled')
-        if (first) first.classList.add('first')
+        buttons=[allBookmarks,...all('button:enabled',list)]
+        if (query) jump()
+        else if (prior!==allBookmarks) focus(buttons.slice(1).find(b=>b.textContent===prior?.textContent)||buttons[1]||list)
+        hints()
       }
-      input.value=ctx.query||''
-      input.oninput=()=>{draw();position();input.focus({preventScroll:true})}
       shadow.addEventListener('keydown',e=>{
         e.stopPropagation()
-        if (e.isComposing || e.metaKey || e.ctrlKey || (e.altKey && e.key!=='Enter')) return
-        const buttons=all('button:enabled',list)
+        if (e.isComposing) return
+        const key=e.key
         const active=shadow.activeElement
-        if (e.key==='Escape') finish()
-        else if (e.key==='Enter' && active!==allBookmarks) {
-          const target=active===input ? buttons[0] : active
-          if (!e.repeat && buttons.includes(target))
-            target.dispatchEvent(new MouseEvent('click',{altKey:e.altKey,bubbles:true}))
-        }
-        else if (e.key==='Tab') {
-          if ((!e.shiftKey && active===buttons.at(-1)) || (e.shiftKey && active===allBookmarks)) finish()
-          else return
-        } else if (e.key==='ArrowDown' || e.key==='ArrowUp') {
-          if (buttons.length) {
-            const i=buttons.indexOf(active)
-            const next=e.key==='ArrowDown'?i+1:(i<=0?buttons.length-1:i-1)
-            buttons[next%buttons.length].focus()
-          }
-        } else if (active!==input && e.key.length===1 && e.key!==' ') {
-          input.focus()
-          return
+        const index=buttons.indexOf(active)
+        const down=key==='ArrowDown' || (e.ctrlKey && key==='n')
+        const up=key==='ArrowUp' || (e.ctrlKey && key==='p')
+        if (key==='Escape' || key==='Tab') finish()
+        else if (up || down || key==='Home' || key==='End') {
+          clearQuery()
+          const step=e.altKey?Math.max(1,Math.floor(list.clientHeight/30)):1
+          let next=index<0?0:index+(down?step:-step)
+          if (key==='Home' || (up && e.metaKey)) next=0
+          if (key==='End' || (down && e.metaKey)) next=buttons.length-1
+          focus(buttons[Math.max(0,Math.min(buttons.length-1,next))])
+        } else if (e.metaKey || e.ctrlKey) return
+        else if (key==='Enter' || (key===' ' && !query)) {
+          if (!e.repeat && index>=0 && !(e.altKey && active.ariaPressed==='true'))
+            active.dispatchEvent(new MouseEvent('click',{altKey:e.altKey,bubbles:true}))
+        } else if (key==='Backspace') {
+          query=query.slice(0,-1)
+          if (query) jump()
+          else clearQuery()
+        } else if (!e.altKey && key.length===1) {
+          query+=key
+          jump()
         } else return
         e.preventDefault()
       })
       readFolders()
       window.addEventListener('click',outside,true)
       window.addEventListener('resize',position)
-      input.focus({preventScroll:true})
     })
   }
 })()

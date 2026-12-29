@@ -89,14 +89,14 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=8"></script>
+<script src="extension/quickfold.js?v=9"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
  key(mark,'ArrowDown')
  await delay(130)
  if(!shadow?.host.isConnected)throw Error('missing picker '+mode+' at write '+writes)
- return shadow.querySelector('input')
+ return shadow.activeElement
 }
 const done=async()=>{await delay(520);$('div[role=status]')?.remove()}
 async function run(){
@@ -146,8 +146,18 @@ async function run(){
  $('[role=dialog]')?.remove()
  route(initial)
  await start()
- const action=remove()
- action.click();action.click()
+ assert(!shadow.querySelector('input') && shadow.activeElement===folder('Ideas'),'first folder focused without search')
+ const press=k=>key(shadow.activeElement,k)
+ const type=text=>[...text].forEach(press)
+ press('ArrowUp')
+ assert(shadow.activeElement===remove(),'up reaches All Bookmarks')
+ press('ArrowDown')
+ assert(shadow.activeElement===folder('Ideas'),'down from All Bookmarks')
+ type('pla')
+ assert(shadow.activeElement===folder('Places') && folder('Ideas'),'type jumps without filtering')
+ press('Home')
+ assert(shadow.activeElement===remove(),'Home reaches All Bookmarks')
+ press('Enter')
  await delay(350)
  assert(removed===1 && mark.ariaPressed==='false' && !$('[role=status]'),'explicit removal exactly once')
  mark.click();mark.click()
@@ -170,8 +180,7 @@ async function run(){
  folder('Places').dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(500)
  assert(membership.has('Ideas') && membership.has('Places'),'Option-click adds')
- const search=await start()
- key(search,'ArrowDown')
+ await start()
  key(shadow.activeElement,'ArrowDown')
  shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
  await delay(510)
@@ -181,11 +190,10 @@ async function run(){
  await delay(1750)
  assert(membership.size===1 && membership.has('Sample') && !removedOther(),'move replaces all prior folders')
  mode='Late'
- const late=await start()
- late.value='del'
- late.dispatchEvent(new Event('input'))
+ await start()
+ type('del')
  await delay(170)
- assert(folder('Delayed')!==undefined,'delayed list')
+ assert(shadow.activeElement===folder('Delayed'),'delayed list')
  escape()
  await delay(80)
  mode='Empty'
@@ -198,24 +206,23 @@ async function run(){
    document.body.style.backgroundColor=theme
    document.body.style.color=theme==='white'?'black':'white'
    membership.delete('Sample')
-   const input=await start()
-   input.value='sam'
-   input.dispatchEvent(new Event('input'))
-   key(input,'Enter')
+   await start()
+   type('sam')
+   press('Enter')
    await delay(500)
    assert(membership.has('Sample') && !$('[role=status]'),theme+' readback')
  }
  assert(!flash,'no native frames')
  for(const name of Object.keys(sets)){
    mode=name
-   const input=await start()
+   await start()
    const panel=shadow.host
    assert(panel.scrollWidth<=panel.clientWidth+1 && panel.getBoundingClientRect().bottom<=innerHeight && shadow.querySelectorAll('section button').length===sets[name].filter(x=>x.trim()).length,name+' layout')
    if(name==='Worst case')assert(shadow.querySelectorAll('button:disabled').length===2,'duplicate names blocked')
-   input.value='absent'
-   input.dispatchEvent(new Event('input'))
-   assert(!shadow.querySelector('section button'),'empty search')
-   key(input,'Escape')
+   type('absent')
+   press('Enter')
+   assert(shadow.activeElement===shadow.querySelector('section') && shadow.host.isConnected,'no match blocks Enter')
+   press('Escape')
    await delay(65)
  }
  mode='Demo data'
