@@ -8,11 +8,11 @@ strong{font-size:17px}p{opacity:.72;margin:6px 0 16px}
 label{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #8884;padding-top:15px;font-weight:550;cursor:pointer}
 input{appearance:none;width:34px;height:20px;border-radius:12px;background:#8887;margin:0;padding:3px;cursor:pointer}
 input:checked{background:#1686ef}input:before{content:"";display:block;background:white;width:14px;height:14px;border-radius:50%;box-shadow:0 1px 3px #0003;transition:transform .14s ease-out}input:checked:before{transform:translateX(14px)}
-small{display:block;opacity:.7;margin-top:6px}
+small:not([hidden]){display:block;opacity:.7;margin-top:6px}
 @media(prefers-reduced-motion:reduce){input:before{transition:none}}
 </style>
 <strong>Quickfold</strong>
-<p>Click to save or edit. Return saves to one folder. Option-Return toggles a folder and keeps the list open. Uncheck All Bookmarks to unsave.</p>
+<p>Click a bookmark to save or organize it. Hold Option to keep the picker open when choosing folders.</p>
 <label>Show views instead of Grok<input type="checkbox" role="switch" disabled></label>
-<small>When X omits the count, the slot is hidden.</small>
+<small aria-live="polite" hidden>Hides the icon when X has no count.</small>
 <script src="settings.js"></script>

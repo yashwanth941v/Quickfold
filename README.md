@@ -15,7 +15,7 @@ The toolbar popup includes **Show views instead of Grok**. It defaults to off. Q
 
 ## Known issue
 
-If you remove a bookmark and quickly save it again, X may still show the previous folder as checked even when the post is missing from that folder. Quickfold shows **?** when it can’t confirm the folder assignment.
+If you remove a bookmark and quickly save it again, X may still show the previous folder as checked even when the post is missing from that folder. A dash means the folder is unconfirmed. Select it to check again and save if missing.
 
 ## Install or update
 

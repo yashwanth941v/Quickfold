@@ -168,7 +168,7 @@
     if (busy) return
     if (!ctx.valid() || document.querySelector(dialog+','+menu)) return
     const saved=state(el)
-    if (saved===null) return note('Check bookmark status on X')
+    if (saved===null) return note('Check All Bookmarks on X')
     if (saved) launch(ctx)
     else changeBookmark(ctx,true)
   },true)
@@ -207,7 +207,7 @@
         openAfter=!ctx.skipPicker
       } else freshSaves.delete(ctx.id)
     } catch {
-      note('Unconfirmed · Check All Bookmarks')
+      if (!document.hidden && location.href===ctx.page) note('Check All Bookmarks on X')
     } finally {
       for (const event of events) window.removeEventListener(event,cancel,true)
       busy=null
@@ -343,8 +343,8 @@
       choosing = true
       remove=await picker(initial,ctx,update)
     } catch {
-      if (ctx.conflict && !ctx.cancelled) note('Folder unconfirmed · Reopen the picker later')
-      else if (!ctx.cancelled || sent) note(sent?'Unconfirmed · Check the folder on X':'Use Share → Bookmark to Folder on X')
+      if (sent) note('Check the folder on X')
+      else if (!ctx.cancelled && ctx.valid()) note('Use Share → Bookmark to Folder')
       else dismiss()
     } finally {
       window.removeEventListener('keydown',interrupt,true)
@@ -376,8 +376,9 @@
           await wait(32)
         }
         if (find(box,name)?.ariaPressed!=='false') {
-          ctx.conflict=true
-          throw Error()
+          const folders=await snapshot(box)
+          choosing=true
+          return {folders,hint:'Check this folder on X'}
         }
       } else if (!['true','false'].includes(pressed) ||
           find(box,name)?.getAttribute('aria-pressed')!==pressed) throw Error()
@@ -416,7 +417,7 @@
       const folders=additive ? await snapshot(current) : null
       sent=false
       choosing=true
-      return folders
+      return {folders}
     }
   }
   // Measure layout before X unmounts Share. offsetWidth/Height ignore its opening transform.
@@ -475,7 +476,7 @@
           button{display:flex;align-items:center;gap:var(--gap,12px);box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 var(--inset);height:var(--row-height);letter-spacing:inherit;font-feature-settings:inherit;text-align:start;border-radius:var(--row-radius);corner-shape:var(--shape);cursor:pointer;outline:none}
           button:before{content:"";box-sizing:border-box;flex:none;width:var(--icon,18px);height:var(--icon,18px);border:1px solid #8889;border-radius:4px}
           button[aria-pressed=true]:before{content:"✓";background:${night?'#e7e9ea':'#0f1419'};color:${night?'#141414':'white'};border:0;text-align:center;font:bold 13px/var(--icon,18px) system-ui}
-          button[aria-pressed=mixed]:before{content:"?";text-align:center;font:600 12px/calc(var(--icon,18px) - 2px) system-ui;opacity:.75}
+          button[aria-pressed=mixed]:before{background:linear-gradient(currentColor,currentColor) center/55% 2px no-repeat;opacity:.6}
           header:after,footer:before{content:"";display:block;height:1px;background:#8883;margin-inline:var(--inset)}
           header:after{margin-block:3px}
           footer{position:relative;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:8px var(--inset) 4px;font:500 11px/18px system-ui;white-space:nowrap}
@@ -497,7 +498,7 @@
           section{outline:none;max-height:min(320px,calc(100dvh - 116px));overflow:auto;overscroll-behavior:contain;margin:0;scrollbar-width:thin}
           small{display:block;padding:6px 8px;opacity:.7;font-size:12px}
         </style>
-        <header><button type="button" aria-pressed="true" title="Remove bookmark"><bdi>All Bookmarks</bdi></button></header>
+        <header><button type="button" aria-pressed="true" aria-description="Remove bookmark"><bdi>All Bookmarks</bdi></button></header>
         <section role="group" aria-label="Folders" tabindex="-1"></section>
         <footer><output aria-live="polite"></output><span></span><span title="Toggle this folder and keep the menu open"><kbd aria-label="Option Return">${option}↩︎</kbd> Stay</span></footer>`
       const list=shadow.querySelector('section')
@@ -530,9 +531,9 @@
       function hints() {
         const active=shadow.activeElement
         const checked=active?.ariaPressed==='true'
-        const verb=active===allBookmarks?'Unsave':active?.ariaPressed==='mixed'?'Save if missing':checked?'Uncheck':'Save'
+        const verb=active===allBookmarks?'Unsave':checked?'Uncheck':'Save'
         action.innerHTML=active===list?'':'<kbd>↩︎</kbd> '+verb
-        add.hidden=active===allBookmarks || active===list || active?.ariaPressed==='mixed'
+        add.hidden=active===allBookmarks || active===list
         if (!query) echo.innerHTML=`<kbd aria-label="Up and down">${arrows}</kbd>`
       }
       shadow.addEventListener('focusin',e=>{
@@ -585,19 +586,25 @@
         clearTimeout(reset)
         if (choice) {
           updating=true
-          if (!choice.additive) panel.remove()
+          if (!choice.additive && !choice.uncertain) panel.remove()
           else {
             panel.setAttribute('aria-busy','true')
             row.setAttribute('aria-busy','true')
             ctx.resume=choice.name
           }
           try {
-            const folders=await update(choice)
-            if (choice.additive && !ctx.cancelled && ctx.valid()) {
+            const result=await update(choice)
+            if (result?.folders && !ctx.cancelled && ctx.valid()) {
               query=''
               panel.removeAttribute('aria-busy')
               updating=false
-              readFolders(folders)
+              readFolders(result.folders)
+              if (result.hint) {
+                echo.textContent=result.hint
+                action.textContent=''
+                add.hidden=true
+                reset=setTimeout(hints,2600)
+              }
               return
             }
           } catch (error) {
@@ -623,13 +630,15 @@
           button.lastChild.textContent=name
           button.setAttribute('aria-pressed',entry.uncertain?'mixed':String(checked))
           button.disabled=duplicate.has(name) || !['false','true'].includes(pressed)
-          button.title=button.disabled?'Check this folder in X':entry.uncertain?'Recheck and save if missing':(checked?'Remove from ':'Save to ')+name
+          if (button.disabled) button.title='Open this folder on X'
+          else if (entry.uncertain) button.ariaDescription='Folder status unknown. Select to check and save.'
+          else button.ariaDescription=(checked?'Remove from ':'Save to ')+name
           button.onclick=e=>finish({...entry,previous,additive:e.altKey},button)
           fragment.append(button)
         }
         if (!fragment.children.length) {
           const msg=document.createElement('small')
-          msg.textContent='No folders returned'
+          msg.textContent='No folders to show'
           fragment.append(msg)
         }
         list.replaceChildren(fragment)
@@ -650,6 +659,7 @@
         if (updating || e.pointerType==='touch' || !(e.movementX || e.movementY)) return
         const row=e.target.closest('button:enabled')
         if (!row || row===shadow.activeElement) return
+        clearTimeout(reset)
         if (query) clearQuery()
         row.focus({preventScroll:true})
       })

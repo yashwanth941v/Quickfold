@@ -95,7 +95,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=18"></script>
+<script src="extension/quickfold.js?v=19"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -327,7 +327,7 @@ async function run(){
  folder('Ideas').dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(4800)
  assert(!shadow.host.isConnected && !$('.qf-panel'),'failed save clears pending picker')
- assert(membership.has("Sample") && writes===before+1 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
+ assert(membership.has("Sample") && writes===before+1 && $('[role=status]')?.innerText.includes('Check the folder'),'failure without retry')
  assert(removed===1 && !document.documentElement.classList.contains('qf-mask'),'no stray removals or residual mask')
  await start()
  remove().dispatchEvent(new MouseEvent('click',{altKey:true,bubbles:true}))
@@ -351,10 +351,15 @@ async function run(){
  await delay(80)
  await start()
  type('ex')
- assert(folder('Existing').ariaPressed==='mixed' && shadow.querySelector('footer').innerText.includes('Save if missing'),'conflict survives reopening')
+ assert(folder('Existing').ariaPressed==='mixed' && shadow.querySelector('footer').innerText.includes('Save'),'conflict survives reopening')
  press('Enter')
  await delay(900)
- assert(writes===priorWrites && membership.has('Existing') && $('[role=status]').innerText.includes('unconfirmed'),'stale check cannot cause an uncheck')
+ assert(writes===priorWrites && membership.has('Existing') && !document.querySelector('[role=status]'),'stale check causes no write or toast')
+ assert(shadow.host.isConnected && shadow.activeElement===folder('Existing') && shadow.querySelector('output').textContent==='Check this folder on X','inline hint preserves picker and focus')
+ press('ArrowDown')
+ assert(shadow.activeElement===folder('Sample') && shadow.querySelector('output kbd'),'navigation immediately restores shortcuts')
+ escape()
+ await delay(80)
  membership.delete('Places')
  await start()
  assert(folder('Places').ariaPressed==='false' && writes===priorWrites,'resolved conflict clears on reopen without writes')
