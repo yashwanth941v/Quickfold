@@ -8,10 +8,10 @@
  el.src='test.html?data='+encodeURIComponent(mode)+'&theme='+theme
  document.body.append(el)
  await new Promise(r=>el.onload=r)
- await new Promise(r=>setTimeout(r,280))
+ await new Promise(r=>setTimeout(r,480))
  const panel=el.contentDocument.querySelector('.qf-panel')
  const bounds=panel?.getBoundingClientRect()
- if(!bounds || bounds.left<0 || bounds.right>width || bounds.bottom>520 || panel.scrollWidth>panel.clientWidth+1){
+ if(!bounds || bounds.left<0 || bounds.right>width || bounds.bottom>520 || panel.scrollHeight>panel.clientHeight+1 || panel.scrollWidth>panel.clientWidth+1){
  document.title='FAIL '+[mode,width,theme]
  return
  }

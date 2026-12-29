@@ -1,32 +1,26 @@
 # Quickfold for X
 
-Quickfold uses the existing bookmark icon on English X timelines. The fill follows X’s bookmark state. Open the extension popup for **Show views instead of Grok**. It defaults to off. When enabled the action row shows a chart and, where X exposes one in the action label, a compact count. Missing counts stay blank.
+Click the bookmark to save. Click it again to unsave.
 
-| Gesture | Result |
-|---|---|
-| Click a new bookmark | Save to All Bookmarks |
-| Click a saved bookmark | Choose a folder without unsaving |
-| Hold for 340 ms or Shift-click | Open the picker without saving first |
-| Double-click | Start the default save, then open the picker |
-| ↓ on the focused bookmark | Open the picker |
-| Type, ↑ ↓, Enter | Filter, choose and confirm |
-| Escape or outside click | Close the picker |
+Saving opens a small list. Click a folder to add the post or uncheck it to remove the post from only that folder. Unchecking **All Bookmarks** removes the whole bookmark, including its folder assignments. Dismiss the list to keep the save.
 
-The picker starts on All Bookmarks. Existing folder assignments and ambiguous names are disabled. A confirmation beside the button follows X’s own saved state. Folder confirmation can briefly reopen X’s picker under the custom interface for readback. On an unconfirmed save, check X before trying again. Use Share → Bookmark to Folder for the native experience.
+For an already saved post, use Share → Bookmark to Folder, or press ↓ on the focused bookmark to reopen Quickfold. Type to filter. Search is visible automatically for more than six folders. Escape closes the list.
+
+The toolbar popup includes **Show views instead of Grok**. It defaults to off. Only counts exposed by X in the action label appear.
 
 ## Install or update
 
-In the Chromium extensions manager, enable developer mode and choose **Load unpacked** with the `extension` directory. In Radian use Settings → profile → Extensions → Developer Mode. Keep that folder in place. After an update, reload Quickfold in the manager and use a new X tab. Existing tabs may still have the previous script.
+In a Chromium extensions manager enable developer mode and load the unpacked `extension` folder. In Radian use Settings → profile → Extensions → Developer Mode. After an update, reload Quickfold in the manager and open X in a fresh tab. Existing tabs can keep the previous script.
 
 ## Scope
 
-Requires X's current English post links, native bookmark controls and Share → Bookmark to Folder for folder management. If X changes its markup, use X directly. This UI reads the rendered state, which cannot guarantee backend persistence or guard against simultaneous changes on another device. There are no network calls from the extension, credentials, post archives, folder caches or global hotkeys. The storage permission saves the views preference locally.
+Uses the English X timeline, native bookmark control, and Share → Bookmark to Folder. No extra network requests, credentials, bookmark history or folder cache. Only the views preference is stored locally. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
 
 ## Browser tests
 
-From the repository root run `python3 -m http.server 8372 --bind 127.0.0.1`. Keep each test tab in front until its title says PASS.
+Run `python3 -m http.server 8372 --bind 127.0.0.1` from the repository root. Keep the tab in front until the title says PASS.
 
-- [Interaction suite](http://127.0.0.1:8372/test.html) covers synthetic writes, delayed lists, gestures, errors, saved status, missing counts and navigation. Use the bottom switch to explore demo, worst case, empty, one or 1,000 folders.
-- [Layout checks](http://127.0.0.1:8372/matrix.html) compare demo and worst-case geometry at three widths in light and dark modes.
+- [Synthetic interaction suite](http://127.0.0.1:8372/test.html) covers save, dismissal, folder assignment and unassignment, removal, stale actions, rapid input, delayed folders and failures. The bottom controls switch between fixtures.
+- [Layout checks](http://127.0.0.1:8372/matrix.html) compare three widths in light and dark modes with demo and worst-case labels.
 
-For a read-only live smoke test, focus a bookmark using Tab, press ↓, search, move the highlight, and dismiss with Escape. Avoid clicking unsaved posts during read-only tests.
+Use only synthetic posts for write tests. On live X check the edit hint and settings without changing bookmarks.

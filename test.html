@@ -50,7 +50,10 @@ function saved(on) {
  mark.setAttribute('aria-label',on?'Remove bookmark':'Bookmark')
  mark.textContent=on?'♥':'♡'
 }
-mark.onclick=()=>{if(mark.ariaPressed==='true')removed++;else{saves++;saved(true)}}
+mark.onclick=()=>{
+ if(mark.ariaPressed==='true'){removed++;membership.clear();saved(false)}
+ else{saves++;saved(true)}
+}
 const route=path=>history.replaceState(null,'',path)
 $('[aria-label=Share]').onclick=()=>{
  const m=document.createElement('div')
@@ -75,8 +78,7 @@ $('[aria-label=Share]').onclick=()=>{
     row.setAttribute('aria-pressed',membership.has(name))
     row.onclick=()=>{
       writes++
-      if(membership.has(name))removed++
-      if(!fail){membership.add(name);saved(true)}
+      if(!fail){membership.has(name)?membership.delete(name):membership.add(name);saved(true)}
       close()
     }
     d.firstChild.append(row)
@@ -87,19 +89,19 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=4"></script>
+<script src="extension/quickfold.js?v=7"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
  key(mark,'ArrowDown')
- await delay(100)
+ await delay(130)
  if(!shadow?.host.isConnected)throw Error('missing picker '+mode+' at write '+writes)
  return shadow.querySelector('input')
 }
 const done=async()=>{await delay(520);$('div[role=status]')?.remove()}
 async function run(){
  await delay(90)
- if(mode!=='Tests'){if(params.get('theme')==='dark'){document.body.style.background='black';document.body.style.color='white';document.body.dir='rtl';document.documentElement.style.fontSize='200%'}await start();return}
+ if(mode!=='Tests'){saved(true);if(params.get('theme')==='dark'){document.body.style.background='black';document.body.style.color='white';document.body.dir='rtl';document.documentElement.style.fontSize='200%'}await start();return}
  assert($('.qf-meter')?.textContent==='1.3K','compact views')
  change({views:{newValue:false}},'local')
  assert(!$('.qf-meter'),'Grok restored')
@@ -112,80 +114,111 @@ async function run(){
  await delay(60)
  assert(another.querySelector('.qf-meter'),'dynamic post')
  another.remove()
- mark.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,isPrimary:true}))
- await delay(500)
- mark.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,isPrimary:true}))
- assert(shadow?.host.isConnected && saves===0,'hold opens without saving')
- key(shadow.querySelector('input'),'Escape')
- await delay(90)
- mark.click();mark.click()
- await delay(400)
- assert(saves===1 && shadow?.host.isConnected && removed===0,'double click saves once')
- key(shadow.querySelector('input'),'Escape')
- await delay(80)
+ const folder=name=>[...shadow.querySelectorAll('section button')].find(b=>b.querySelector('bdi').textContent===name)
+ const remove=()=>shadow.querySelector('header button')
+ const escape=()=>key(shadow.activeElement||shadow.querySelector('section'),'Escape')
+ membership.clear()
  mark.click()
- await delay(100)
- assert(shadow.host.isConnected && removed===0,'saved click opens folders')
- key(shadow.querySelector('input'),'Enter')
+ await delay(390)
+ assert(saves===1 && shadow.host.isConnected && mark.ariaPressed==='true','one click saves and opens')
+ escape()
  await delay(70)
- assert(saves===1 && removed===0,'All Bookmarks idempotent')
- saved(false)
+ assert(!shadow.host.isConnected && removed===0 && mark.ariaPressed==='true','dismiss keeps save')
+ await start()
+ assert(saves===1 && removed===0 && remove().ariaPressed==='true' && !shadow.querySelector('footer'),'All Bookmarks is a checked toggle')
+ folder('Ideas').click()
+ await delay(500)
+ assert(membership.has('Ideas') && $('[role=status]')?.innerText.includes('Saved to Ideas'),'add folder')
+ membership.add('Existing')
+ await start()
+ assert(folder('Ideas').ariaPressed==='true' && !folder('Ideas').disabled,'checked folder is editable')
+ folder('Ideas').click()
+ await delay(500)
+ assert(!membership.has('Ideas') && membership.has('Existing') && !removed && mark.ariaPressed==='true' &&
+   $('[role=status]')?.innerText.includes('Removed from Ideas'),'uncheck only this folder')
+ await start()
+ const stale=remove()
+ $('article a').href='/demo/status/2'
+ stale.click()
+ await delay(100)
+ assert(!removed,'recycled post blocks removal')
+ $('article a').href='/demo/status/1'
+ $('[role=dialog]')?.remove()
+ route(initial)
+ await start()
+ const action=remove()
+ action.click();action.click()
+ await delay(350)
+ assert(removed===1 && mark.ariaPressed==='false' && $('[role=status]')?.innerText.includes('Bookmark removed'),'explicit removal exactly once')
+ mark.click();mark.click()
+ await delay(380)
+ assert(removed===1 && saves===2 && shadow.host.isConnected,'rapid click does not remove')
+ mark.click()
+ await delay(350)
+ assert(removed===2 && mark.ariaPressed==='false','filled icon unchecks while picker is open')
+ saved(true)
+ mark.click()
+ await delay(300)
+ assert(removed===3 && mark.ariaPressed==='false','filled icon removes directly')
+ saved(true)
  mode='Late'
  const late=await start()
  late.value='del'
  late.dispatchEvent(new Event('input'))
- await delay(175)
- assert(shadow.querySelector('button')?.textContent==='Delayed','async folder load while searching')
- key(late,'Escape')
- await delay(60)
+ await delay(170)
+ assert(folder('Delayed')!==undefined,'delayed list')
+ escape()
+ await delay(80)
  mode='Empty'
- key(await start(),'Enter')
- await done()
- assert(saves===2 && mark.ariaPressed==='true','empty folders default save')
+ await start()
+ assert(!shadow.querySelector('section button') && !remove().disabled,'empty list still allows removal')
+ escape()
+ await delay(80)
  for(const theme of ['white','black']){
    mode='Demo data'
    document.body.style.backgroundColor=theme
    document.body.style.color=theme==='white'?'black':'white'
    membership.delete('Sample')
-   saved(theme==='white')
-   const t=performance.now()
    const input=await start()
-   assert(shadow.querySelector('button:disabled')?.textContent.includes('Existing'),theme+' existing folder blocked')
    input.value='sam'
    input.dispatchEvent(new Event('input'))
    key(input,'Enter')
-   await delay(480)
-   assert(membership.has('Sample') && $('[role=status]')?.innerText.includes('Saved to Sample'),theme+' readback '+Math.round(performance.now()-t)+'ms')
+   await delay(500)
+   assert(membership.has('Sample') && $('[role=status]')?.innerText.includes('Saved to Sample'),theme+' readback')
  }
  assert(!flash,'no native frames')
  for(const name of Object.keys(sets)){
    mode=name
    const input=await start()
    const panel=shadow.host
-   assert(panel.scrollWidth<=panel.clientWidth+1 && panel.getBoundingClientRect().bottom<=innerHeight && shadow.querySelectorAll('button').length===sets[name].filter(x=>x.trim()).length+1,name+' layout')
+   assert(panel.scrollWidth<=panel.clientWidth+1 && panel.getBoundingClientRect().bottom<=innerHeight && shadow.querySelectorAll('section button').length===sets[name].filter(x=>x.trim()).length,name+' layout')
    if(name==='Worst case')assert(shadow.querySelectorAll('button:disabled').length===2,'duplicate names blocked')
    input.value='absent'
    input.dispatchEvent(new Event('input'))
-   assert(!shadow.querySelector('button'),'empty search')
+   assert(!shadow.querySelector('section button'),'empty search')
    key(input,'Escape')
    await delay(65)
  }
  mode='Demo data'
- const input=await start()
- key(input,'ArrowDown')
+ await start()
  route('/other')
- key(input,'Enter')
- await delay(140)
- assert(writes===2,'navigation blocked')
+ remove().click()
+ await delay(100)
+ assert(removed===3,'navigation blocks removal')
  $('[role=dialog]')?.remove()
  route(initial)
+ await start()
+ const original=folder('Ideas')
+ document.querySelector('[role=dialog] [aria-pressed]').setAttribute('aria-pressed','true')
+ original.click()
+ await delay(110)
+ assert(writes===4,'stale folder cannot toggle')
  fail=true
- const check=await start()
- key(check,'ArrowDown')
- key(check,'Enter')
- await delay(5000)
- assert(writes===3 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
- assert(!removed && !document.documentElement.classList.contains('qf-mask'),'no removals or residual mask')
+ await start()
+ folder('Ideas').click()
+ await delay(4800)
+ assert(writes===5 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
+ assert(removed===3 && !document.documentElement.classList.contains('qf-mask'),'no stray removals or residual mask')
  document.title='PASS Quickfold'
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
