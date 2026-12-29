@@ -61,7 +61,9 @@ $('[aria-label=Share]').onclick=()=>{
  const m=document.createElement('div')
  m.setAttribute('role','menu')
  m.innerHTML='<button role="menuitem"><span>Bookmark to Folder</span></button>'
- $('#layers').append(m)
+ const portal=$('.mock-portal') || $('#layers')
+ portal.append(m)
+ if (portal.querySelector('[role=alert]') && getComputedStyle(portal).opacity==='0') flash=true
  if(getComputedStyle(m).opacity!=='0') flash=true
  m.onclick=()=>{
   m.remove()
@@ -73,7 +75,8 @@ $('[aria-label=Share]').onclick=()=>{
   dim.className='dim'
   dim.style.cssText='position:fixed;inset:0;background:#0008'
   document.body.append(dim)
-  $('#layers').append(d)
+  portal.append(d)
+  if (portal.querySelector('[role=alert]') && getComputedStyle(portal).opacity==='0') flash=true
   if(getComputedStyle(d).opacity!=='0') flash=true
   const close=()=>{d.remove();dim.remove();route(initial);$('[aria-label=Share]').focus()}
   d.querySelector('[aria-label]').onclick=close
@@ -95,7 +98,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=20"></script>
+<script src="extension/quickfold.js?v=21"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -104,7 +107,6 @@ async function start() {
  if(!shadow?.host.isConnected)throw Error('missing picker '+mode+' at write '+writes)
  return shadow.activeElement
 }
-const done=async()=>{await delay(520);$('div[role=status]')?.remove()}
 async function run(){
  await delay(90)
  if(mode!=='Tests'){saved(true);if(params.get('theme')==='dark'){document.body.style.background='black';document.body.style.color='white';document.body.dir='rtl';document.documentElement.style.fontSize='200%'}await start();return}
@@ -327,12 +329,19 @@ async function run(){
  await delay(110)
  assert(writes===before,'stale folder cannot toggle')
  membership.delete("Ideas")
+ const portal=document.createElement('div')
+ portal.className='mock-portal'
+ portal.innerHTML='<div role="alert" data-testid="toast">Native notification</div>'
+ $('#layers').append(portal)
+ const nativeToast=portal.firstChild
  fail=true
  await start()
  folder('Ideas').dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(4800)
  assert(!shadow.host.isConnected && !$('.qf-panel'),'failed save clears pending picker')
- assert(membership.has("Sample") && writes===before+1 && $('[role=status]')?.innerText.includes('Check the folder'),'failure without retry')
+ assert(membership.has("Sample") && writes===before+1 && !$('[role=status]') && !$('[popover]'),'failure without retry or custom toast')
+ assert(!flash && nativeToast.isConnected && nativeToast.checkVisibility({opacityProperty:true}) && nativeToast.textContent==='Native notification','native notification survives menu, dialog and failure')
+ portal.remove()
  assert(removed===1 && !document.documentElement.classList.contains('qf-mask'),'no stray removals or residual mask')
  await start()
  remove().dispatchEvent(new MouseEvent('click',{altKey:true,bubbles:true}))
@@ -360,7 +369,7 @@ async function run(){
  press('Enter')
  await delay(900)
  assert(writes===priorWrites && !membership.size && !document.querySelector('[role=status]'),'stale check causes no write or toast')
- assert(shadow.host.isConnected && shadow.activeElement===folder('Existing') && shadow.querySelector('output').textContent==='Check this folder on X','inline hint preserves picker and focus')
+ assert(shadow.host.isConnected && shadow.activeElement===folder('Existing') && shadow.querySelector('output kbd') && folder('Existing').ariaPressed==='mixed','uncertain folder keeps focus and shortcuts without prompting')
  press('ArrowDown')
  assert(shadow.activeElement===folder('Sample') && shadow.querySelector('output kbd'),'navigation immediately restores shortcuts')
  escape()

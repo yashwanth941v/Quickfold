@@ -1,6 +1,6 @@
 # Quickfold for X
 
-Click the bookmark to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. X handles success notifications.
+Click the bookmark to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. Only X shows bookmark notifications.
 
 - Choose a folder to move the post there. Quickfold checks the new selection before clearing previously checked folders.
 - Option-click (Alt-click) or Option-Return to toggle a folder without closing the picker or changing the others.

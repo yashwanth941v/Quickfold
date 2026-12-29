@@ -26,7 +26,7 @@
     /* The backdrop can be a sibling inside a portal outside #layers.
        Hide the dialog branch only, stopping before the feed or alerts. */
     html.qf-mask :is(div,section):has([role=dialog]):not(:has(article,main,[role=alert],[data-testid=toast])),
-    html.qf-mask #layers > div:has([role=menu],[data-testid=Dropdown]),
+    html.qf-mask #layers > div:has([role=menu],[data-testid=Dropdown]):not(:has([role=alert],[data-testid=toast])),
     html.qf-mask :is([role=menu],[role=dialog],[data-testid=Dropdown]),
     html.qf-mask [data-testid=mask],
     html.qf-mask #layers [aria-modal=true]:has([role=dialog]) {
@@ -105,7 +105,7 @@
       meter(post)
     }
   }
-  let pending = false, toast, busy
+  let pending = false, busy
   new MutationObserver(() => {
     if (!pending) requestAnimationFrame(() => { pending = false; scan() })
     pending = true
@@ -119,22 +119,6 @@
     el.style.left = left + 'px'
     el.style.top = Math.max(6,Math.min(innerHeight-el.offsetHeight-6,top)) + 'px'
     el.style.transformOrigin = above ? 'bottom right' : 'top right'
-  }
-  function dismiss() { toast?.remove(); toast = null }
-  function note(message) {
-    dismiss()
-    const el = toast = document.createElement('div')
-    el.popover = 'manual'
-    el.setAttribute('role','status')
-    el.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-width:min(310px,94vw);max-height:45vh;overflow:auto;overflow-wrap:anywhere;padding:11px 15px;border:1px solid #8884;border-radius:16px;font:500 14px/1.4 system-ui;box-shadow:0 6px 28px #0002;background:' +
-      (dark() ? '#1b1d20;color:white' : 'white;color:#111820')
-    el.textContent = message
-    document.body.append(el)
-    el.showPopover()
-    el.style.cssText += ';bottom:24px;left:50%;transform:translateX(-50%)'
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      el.animate([{opacity:0,transform:'translateX(-50%) scale(.97)'},{opacity:1,transform:'translateX(-50%)'}],{duration:140,easing:'cubic-bezier(.23,1,.32,1)'})
-    setTimeout(() => { if (toast === el) dismiss() },3300)
   }
   function context(el) {
     const post = el?.closest('article')
@@ -168,7 +152,7 @@
     if (busy) return
     if (!ctx.valid() || document.querySelector(dialog+','+menu)) return
     const saved=state(el)
-    if (saved===null) return note('Check All Bookmarks on X')
+    if (saved===null) return
     if (saved) launch(ctx)
     else changeBookmark(ctx,true)
   },true)
@@ -208,7 +192,7 @@
       if (save) openAfter=!ctx.skipPicker
       else freshSaves.delete(ctx.id)
     } catch {
-      if (!document.hidden && location.href===ctx.page) note('Check All Bookmarks on X')
+      // X owns notifications. Never retry an ambiguous bookmark toggle.
     } finally {
       for (const event of events) window.removeEventListener(event,cancel,true)
       busy=null
@@ -293,7 +277,7 @@
           if (el===node || el.contains(ctx.post) || dimmers.has(el) || !el.matches('div:not(.qf-shield,.qf-panel),section')) continue
           const rect=el.getBoundingClientRect()
           if (rect.width<innerWidth-2 || rect.height<innerHeight-2 || rect.top>1 || rect.left>1) continue
-          if (el.querySelector('article,main,button,[role=alert],[data-testid=toast]')) continue
+          if (el.matches('[role=alert],[data-testid=toast]') || el.querySelector('article,main,button,[role=alert],[data-testid=toast]')) continue
           if (!['fixed','absolute'].includes(getComputedStyle(el).position)) continue
           el.classList.add('qf-dimmer')
           dimmers.add(el)
@@ -334,13 +318,10 @@
     window.addEventListener('pointerdown',interrupt,true)
     try {
       const initial = await snapshot(await open())
-      dismiss()
       choosing = true
       remove=await picker(initial,ctx,update)
     } catch {
-      if (sent) note('Check the folder on X')
-      else if (!ctx.cancelled && ctx.valid()) note('Use Share → Bookmark to Folder')
-      else dismiss()
+      // Release the picker without a second notification or another write.
     } finally {
       window.removeEventListener('keydown',interrupt,true)
       window.removeEventListener('pointerdown',interrupt,true)
@@ -373,7 +354,7 @@
         if (find(box,name)?.ariaPressed!=='false') {
           const folders=await snapshot(box)
           choosing=true
-          return {folders,hint:'Check this folder on X'}
+          return folders
         }
       } else if (!['true','false'].includes(pressed) ||
           find(box,name)?.getAttribute('aria-pressed')!==pressed) throw Error()
@@ -413,7 +394,7 @@
       const folders=additive ? await snapshot(current) : null
       sent=false
       choosing=true
-      return {folders}
+      return folders
     }
   }
   // Measure layout before X unmounts Share. offsetWidth/Height ignore its opening transform.
@@ -589,18 +570,12 @@
             ctx.resume=choice.name
           }
           try {
-            const result=await update(choice)
-            if (result?.folders && !ctx.cancelled && ctx.valid()) {
+            const folders=await update(choice)
+            if (folders && !ctx.cancelled && ctx.valid()) {
               query=''
               panel.removeAttribute('aria-busy')
               updating=false
-              readFolders(result.folders)
-              if (result.hint) {
-                echo.textContent=result.hint
-                action.textContent=''
-                add.hidden=true
-                reset=setTimeout(hints,2600)
-              }
+              readFolders(folders)
               return
             }
           } catch (error) {
