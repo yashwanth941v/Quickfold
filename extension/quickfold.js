@@ -23,16 +23,18 @@
   // Pre-arm the mask before X creates a portal. Opacity preserves layout and
   // innerText. The picker lives in the browser top layer, not the portal paint.
   css.textContent = `
-    /* X can mount the dimmer beside the dialog in a separate portal.
-       Keep native notifications visible throughout the operation. */
-    html.qf-mask #layers > div:not(:is([data-testid=toast],[role=alert],[role=status],:has([data-testid=toast],[role=alert],[role=status]))),
-    html.qf-mask #layers > div:has([role=menu],[role=dialog],[data-testid=Dropdown]),
+    /* The backdrop can be a sibling inside a portal outside #layers.
+       Hide the dialog branch only, stopping before the feed or alerts. */
+    html.qf-mask :is(div,section):has([role=dialog]):not(:has(article,main,[role=alert],[data-testid=toast])),
+    html.qf-mask #layers > div:has([role=menu],[data-testid=Dropdown]),
     html.qf-mask :is([role=menu],[role=dialog],[data-testid=Dropdown]),
     html.qf-mask [data-testid=mask],
     html.qf-mask #layers [aria-modal=true]:has([role=dialog]) {
       opacity:0!important; pointer-events:none!important; transition:none!important
     }
     .qf-panel {pointer-events:auto!important}
+    .qf-shield{position:fixed;inset:0;z-index:2147483647;background:transparent;pointer-events:auto}
+    html.qf-mask .qf-dimmer{opacity:0!important;transition:none!important;pointer-events:none!important}
     html.qf-mask #layers,html.qf-mask #layers::before,html.qf-mask #layers::after,
     html.qf-mask #layers > div:has([role=dialog]){background:transparent!important;backdrop-filter:none!important;box-shadow:none!important}
     .qf-panel::backdrop, html.qf-mask dialog::backdrop {background:transparent!important;backdrop-filter:none!important}
@@ -256,6 +258,28 @@
       const box = owned?.isConnected ? owned : one(all(dialog).filter(el=>/Add to Folder/i.test(label(el))))
       box?.querySelector('button[aria-label="Close"]')?.click()
     }
+    // Some layouts put a separate scrim at the root, outside the dialog branch.
+    const dimmers=new Set()
+    function hideBackdrop() {
+      if (location.pathname!==ctx.route || !ctx.valid()) return
+      const box=document.querySelector(dialog)
+      if (!box) return
+      for (let node=box;node && node!==document.body;node=node.parentElement) {
+        for (const el of node.parentElement.children) {
+          if (el===node || el.contains(ctx.post) || dimmers.has(el) || !el.matches('div:not(.qf-shield,.qf-panel),section')) continue
+          const rect=el.getBoundingClientRect()
+          if (rect.width<innerWidth-2 || rect.height<innerHeight-2 || rect.top>1 || rect.left>1) continue
+          if (el.querySelector('article,main,button,[role=alert],[data-testid=toast]')) continue
+          if (!['fixed','absolute'].includes(getComputedStyle(el).position)) continue
+          el.classList.add('qf-dimmer')
+          dimmers.add(el)
+        }
+      }
+    }
+    const portals=new MutationObserver(records=>{
+      if (records.some(record=>record.addedNodes.length && !ctx.post.contains(record.target))) hideBackdrop()
+    })
+    portals.observe(document.body,{subtree:true,childList:true})
     mask.add('qf-mask')
     window.addEventListener('keydown',interrupt,true)
     window.addEventListener('pointerdown',interrupt,true)
@@ -272,6 +296,8 @@
       window.removeEventListener('pointerdown',interrupt,true)
       closeOwned()
       for (let i=0;i<15 && ctx.valid() && (owned?.isConnected || location.pathname===ctx.route);i++) await wait(20)
+      portals.disconnect()
+      for (const el of dimmers) el.classList.remove('qf-dimmer')
       mask.remove('qf-mask')
       busy = null
       if (remove && ctx.valid()) await changeBookmark(ctx,false)
@@ -364,7 +390,7 @@
       const action=shadow.querySelector('footer span')
       const add=shadow.querySelector('footer span:last-child')
       const allBookmarks=shadow.querySelector('header button')
-      allBookmarks.onclick=e=>{if (!e.altKey) finish({remove:true})}
+      allBookmarks.onclick=()=>finish({remove:true})
       panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:4px;width:min(248px,calc(100vw - 12px));border:1px solid #80808042;border-radius:17px;box-shadow:0 2px 8px #0001;background:' +
         (night?'#141414;color:#f7f7f7':'white;color:#101419')
       panel.style.setProperty('--font',ctx.font || 'system-ui')
@@ -373,13 +399,20 @@
       // Restore them before invoking a native action or dismissing the dialog.
       let wasInert=box.inert
       box.inert=true
-      document.body.append(panel)
+      const shield=document.createElement('div')
+      shield.className='qf-shield'
+      shield.setAttribute('aria-hidden','true')
+      document.body.append(shield,panel)
       panel.showPopover()
       let entries=[], duplicate, saved, buttons=[], query=ctx.query||'', reset
       const focus=button=>{
         button.focus({preventScroll:true})
         if (button===allBookmarks) list.scrollTop=0
-        else if (button!==list) button.scrollIntoView({block:'nearest'})
+        else if (button!==list) {
+          const row=button.getBoundingClientRect(), bounds=list.getBoundingClientRect()
+          if (row.top<bounds.top) list.scrollTop-=bounds.top-row.top
+          if (row.bottom>bounds.bottom) list.scrollTop+=row.bottom-bounds.bottom
+        }
       }
       function hints() {
         const active=shadow.activeElement
@@ -475,6 +508,7 @@
         window.removeEventListener('click',outside,true)
         window.removeEventListener('resize',position)
         panel.remove()
+        shield.remove()
         resolve(!!choice?.remove)
       }
       function draw() {
@@ -494,8 +528,9 @@
         }
         if (!fragment.children.length) {
           const msg=document.createElement('small')
-          msg.textContent='No folders yet'
+          msg.textContent='Loading folders…'
           fragment.append(msg)
+          setTimeout(()=>{if (msg.isConnected) msg.textContent='No folders yet'},1200)
         }
         list.replaceChildren(fragment)
         buttons=[allBookmarks,...all('button:enabled',list)]
@@ -504,6 +539,11 @@
         ctx.resume=null
         hints()
       }
+      shadow.addEventListener('mousedown',e=>{
+        if (!e.target.closest('button')) e.preventDefault()
+      })
+      for (const type of ['pointerdown','pointerup','mousedown','mouseup','click'])
+        panel.addEventListener(type,e=>e.stopPropagation())
       panel.addEventListener('pointermove',e=>{
         if (e.movementX || e.movementY) panel.classList.add('pointer')
       })

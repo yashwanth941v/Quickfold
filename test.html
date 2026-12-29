@@ -70,7 +70,8 @@ $('[aria-label=Share]').onclick=()=>{
   const dim=document.createElement('div')
   dim.className='dim'
   dim.style.cssText='position:fixed;inset:0;background:#0008'
-  $('#layers').append(dim,d)
+  document.body.append(dim)
+  $('#layers').append(d)
   if(getComputedStyle(d).opacity!=='0') flash=true
   const close=()=>{d.remove();dim.remove();route(initial);$('[aria-label=Share]').focus()}
   d.querySelector('[aria-label]').onclick=close
@@ -92,7 +93,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=11"></script>
+<script src="extension/quickfold.js?v=12"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -127,6 +128,7 @@ async function run(){
  mark.click()
  await delay(390)
  assert(saves===1 && shadow.host.isConnected && mark.ariaPressed==='true','one click saves and opens')
+ assert(document.elementFromPoint(2,2).matches('.qf-shield'),'outside pointer is isolated from timeline '+document.elementFromPoint(2,2).className)
  assert(getComputedStyle($('.dim')).opacity==='0','sibling dimmer suppressed')
  assert(getComputedStyle(shadow.activeElement).transitionDuration==='0s','instant row highlight')
  escape()
@@ -153,6 +155,7 @@ async function run(){
  assert(!removed,'recycled post blocks removal')
  $('article a').href='/demo/status/1'
  $('[role=dialog]')?.remove()
+ $('.dim')?.remove()
  route(initial)
  await start()
  assert(!shadow.querySelector('input') && shadow.activeElement===folder('Ideas'),'first folder focused without search')
@@ -203,6 +206,7 @@ async function run(){
  assert(membership.size===1 && membership.has('Sample') && !removedOther() && !samePanel.isConnected,'move replaces all prior folders')
  mode='Late'
  await start()
+ assert(shadow.querySelector('small')?.textContent==='Loading folders…','no false empty state')
  type('del')
  await delay(170)
  assert(shadow.activeElement===folder('Delayed'),'delayed list')
@@ -244,6 +248,7 @@ async function run(){
  await delay(100)
  assert(removed===1,'navigation blocks removal')
  $('[role=dialog]')?.remove()
+ $('.dim')?.remove()
  route(initial)
  await start()
  const before=writes
@@ -258,6 +263,16 @@ async function run(){
  await delay(4800)
  assert(membership.has("Sample") && writes===before+1 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
  assert(removed===1 && !document.documentElement.classList.contains('qf-mask'),'no stray removals or residual mask')
+ await start()
+ remove().dispatchEvent(new MouseEvent('click',{altKey:true,bubbles:true}))
+ await delay(350)
+ assert(removed===2 && !membership.size && mark.ariaPressed==='false' && !shadow.host.isConnected,'Option-click All Bookmarks removes and closes')
+ saved(true)
+ await start()
+ press('Home')
+ shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
+ await delay(350)
+ assert(removed===3 && mark.ariaPressed==='false' && !shadow.host.isConnected && !$('.qf-shield'),'Option-Return All Bookmarks removes and closes')
  document.title='PASS Quickfold'
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
