@@ -89,7 +89,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=7"></script>
+<script src="extension/quickfold.js?v=8"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -125,17 +125,17 @@ async function run(){
  await delay(70)
  assert(!shadow.host.isConnected && removed===0 && mark.ariaPressed==='true','dismiss keeps save')
  await start()
- assert(saves===1 && removed===0 && remove().ariaPressed==='true' && !shadow.querySelector('footer'),'All Bookmarks is a checked toggle')
+ assert(saves===1 && removed===0 && remove().ariaPressed==='true' && shadow.querySelector('footer kbd'),'All Bookmarks is a checked toggle')
  folder('Ideas').click()
  await delay(500)
- assert(membership.has('Ideas') && $('[role=status]')?.innerText.includes('Saved to Ideas'),'add folder')
+ assert(membership.has('Ideas') && !$('[role=status]'),'add folder')
  membership.add('Existing')
  await start()
  assert(folder('Ideas').ariaPressed==='true' && !folder('Ideas').disabled,'checked folder is editable')
  folder('Ideas').click()
  await delay(500)
  assert(!membership.has('Ideas') && membership.has('Existing') && !removed && mark.ariaPressed==='true' &&
-   $('[role=status]')?.innerText.includes('Removed from Ideas'),'uncheck only this folder')
+   !$('[role=status]'),'uncheck only this folder')
  await start()
  const stale=remove()
  $('article a').href='/demo/status/2'
@@ -149,18 +149,37 @@ async function run(){
  const action=remove()
  action.click();action.click()
  await delay(350)
- assert(removed===1 && mark.ariaPressed==='false' && $('[role=status]')?.innerText.includes('Bookmark removed'),'explicit removal exactly once')
+ assert(removed===1 && mark.ariaPressed==='false' && !$('[role=status]'),'explicit removal exactly once')
  mark.click();mark.click()
  await delay(380)
  assert(removed===1 && saves===2 && shadow.host.isConnected,'rapid click does not remove')
  mark.click()
  await delay(350)
- assert(removed===2 && mark.ariaPressed==='false','filled icon unchecks while picker is open')
- saved(true)
+ assert(removed===1 && mark.ariaPressed==='true','filled icon cannot unsave')
+ if(shadow.host.isConnected)escape()
+ await delay(80)
+ membership.add('Existing')
  mark.click()
- await delay(300)
- assert(removed===3 && mark.ariaPressed==='false','filled icon removes directly')
- saved(true)
+ await delay(140)
+ assert(shadow.host.isConnected && folder('Existing').ariaPressed==='true' && removed===1,'filled icon opens picker')
+ folder('Ideas').click()
+ await delay(950)
+ assert(membership.has('Ideas') && membership.size===1 && !removedOther(),'move keeps bookmark')
+ function removedOther(){return removed!==1 || mark.ariaPressed!=='true'}
+ await start()
+ folder('Places').dispatchEvent(new MouseEvent('click',{altKey:true}))
+ await delay(500)
+ assert(membership.has('Ideas') && membership.has('Places'),'Option-click adds')
+ const search=await start()
+ key(search,'ArrowDown')
+ key(shadow.activeElement,'ArrowDown')
+ shadow.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',altKey:true,bubbles:true}))
+ await delay(510)
+ assert(membership.has('Existing') && membership.size===3,'Option-Enter adds')
+ await start()
+ folder('Sample').click()
+ await delay(1750)
+ assert(membership.size===1 && membership.has('Sample') && !removedOther(),'move replaces all prior folders')
  mode='Late'
  const late=await start()
  late.value='del'
@@ -184,7 +203,7 @@ async function run(){
    input.dispatchEvent(new Event('input'))
    key(input,'Enter')
    await delay(500)
-   assert(membership.has('Sample') && $('[role=status]')?.innerText.includes('Saved to Sample'),theme+' readback')
+   assert(membership.has('Sample') && !$('[role=status]'),theme+' readback')
  }
  assert(!flash,'no native frames')
  for(const name of Object.keys(sets)){
@@ -204,21 +223,22 @@ async function run(){
  route('/other')
  remove().click()
  await delay(100)
- assert(removed===3,'navigation blocks removal')
+ assert(removed===1,'navigation blocks removal')
  $('[role=dialog]')?.remove()
  route(initial)
  await start()
+ const before=writes
  const original=folder('Ideas')
  document.querySelector('[role=dialog] [aria-pressed]').setAttribute('aria-pressed','true')
  original.click()
  await delay(110)
- assert(writes===4,'stale folder cannot toggle')
+ assert(writes===before,'stale folder cannot toggle')
  fail=true
  await start()
  folder('Ideas').click()
  await delay(4800)
- assert(writes===5 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
- assert(removed===3 && !document.documentElement.classList.contains('qf-mask'),'no stray removals or residual mask')
+ assert(membership.has("Sample") && writes===before+1 && $('[role=status]')?.innerText.includes('Unconfirmed'),'failure without retry')
+ assert(removed===1 && !document.documentElement.classList.contains('qf-mask'),'no stray removals or residual mask')
  document.title='PASS Quickfold'
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})

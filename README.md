@@ -1,10 +1,13 @@
 # Quickfold for X
 
-Click the bookmark to save. Click it again to unsave.
+Click the bookmark to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. X handles success notifications.
 
-Saving opens a small list. Click a folder to add the post or uncheck it to remove the post from only that folder. Unchecking **All Bookmarks** removes the whole bookmark, including its folder assignments. Dismiss the list to keep the save.
+- Choose a folder to move the post there. Quickfold checks the new selection before clearing previously checked folders.
+- Option-click (Alt-click) to add another folder and keep existing selections.
+- Click a checked folder to leave just that folder. Uncheck **All Bookmarks** to unsave everywhere.
+- Type to search, use ↑ ↓ to navigate and Enter to select. Option-Enter adds. Escape closes. Shift-Tab from search focuses All Bookmarks.
 
-For an already saved post, use Share → Bookmark to Folder, or press ↓ on the focused bookmark to reopen Quickfold. Type to filter. Search is visible automatically for more than six folders. Escape closes the list.
+Moves use separate X actions. If interrupted, the post may remain in multiple folders. Reopen the picker to check.
 
 The toolbar popup includes **Show views instead of Grok**. It defaults to off. Only counts exposed by X in the action label appear.
 

@@ -25,7 +25,7 @@
   css.textContent = `
     html.qf-mask #layers > div:has([role=menu],[role=dialog],[data-testid=Dropdown]),
     html.qf-mask :is([role=menu],[role=dialog],[data-testid=Dropdown]),
-    html.qf-mask [data-testid=mask], .qf-muted {
+    html.qf-mask [data-testid=mask] {
       opacity:0!important; pointer-events:none!important; transition:none!important
     }
     .qf-panel {pointer-events:auto!important}
@@ -76,20 +76,13 @@
     for (const el of all('article ' + bookmark)) {
       const post = el.closest('article')
       if (!post || !identity(post)) continue
-      const title = state(el) ? 'Remove bookmark' : 'Save bookmark'
+      const title = state(el) ? 'Edit bookmark folders' : 'Save bookmark'
       if (el.title !== title) el.title = title
       meter(post)
     }
   }
   let pending = false, toast, busy
-  const muteNative = () => {
-    for (const el of all('[data-testid="toast"],[role="alert"]')) {
-      if (/^(Added to your Bookmarks|Added to Bookmarks|Post added to your Bookmarks|Saved to Bookmarks)\b/i.test(label(el))) el.classList.add('qf-muted')
-      else el.classList.remove('qf-muted')
-    }
-  }
   new MutationObserver(() => {
-    if (busy || toast) muteNative()
     if (!pending) requestAnimationFrame(() => { pending = false; scan() })
     pending = true
   }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','aria-pressed','data-testid']})
@@ -104,20 +97,20 @@
     el.style.transformOrigin = above ? 'bottom right' : 'top right'
   }
   function dismiss() { toast?.remove(); toast = null }
-  function note(ctx,message,success=false) {
+  function note(message) {
     dismiss()
     const el = toast = document.createElement('div')
     el.popover = 'manual'
     el.setAttribute('role','status')
     el.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-width:min(310px,94vw);max-height:45vh;overflow:auto;overflow-wrap:anywhere;padding:11px 15px;border:1px solid #8884;border-radius:16px;font:500 14px/1.4 system-ui;box-shadow:0 6px 28px #0002;background:' +
       (dark() ? '#1b1d20;color:white' : 'white;color:#111820')
-    el.textContent = (success ? '✓  ' : '') + message
+    el.textContent = message
     document.body.append(el)
     el.showPopover()
-    place(el,ctx.rect)
+    el.style.cssText += ';bottom:24px;left:50%;transform:translateX(-50%)'
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      el.animate([{opacity:0,transform:'scale(.97)'},{opacity:1,transform:'none'}],{duration:140,easing:'cubic-bezier(.23,1,.32,1)'})
-    setTimeout(() => { if (toast === el) dismiss() },success ? 2050 : 3300)
+      el.animate([{opacity:0,transform:'translateX(-50%) scale(.97)'},{opacity:1,transform:'translateX(-50%)'}],{duration:140,easing:'cubic-bezier(.23,1,.32,1)'})
+    setTimeout(() => { if (toast === el) dismiss() },3300)
   }
   function context(el) {
     const post = el?.closest('article')
@@ -148,14 +141,12 @@
     if (!ctx) return
     e.preventDefault()
     e.stopImmediatePropagation()
-    if (busy) {
-      if (busy.post===ctx.post && busy.id===ctx.id && state(el)===true) busy.uncheck?.()
-      return
-    }
+    if (busy) return
     if (!ctx.valid() || document.querySelector(dialog+','+menu)) return
     const saved=state(el)
-    if (saved===null) return note(ctx,'Check bookmark status on X')
-    changeBookmark(ctx,!saved)
+    if (saved===null) return note('Check bookmark status on X')
+    if (saved) launch(ctx)
+    else changeBookmark(ctx,true)
   },true)
 
   async function until(ctx,read) {
@@ -179,16 +170,14 @@
       const el=ctx.mark()
       if (!ctx.valid() || location.href!==ctx.page || state(el) !== (!save) ||
           document.querySelector(dialog+','+menu)) throw Error()
-      note(ctx,save?'Saving…':'Removing…')
       forwarding=el
       try { el.click() } finally { forwarding=null }
       await until(ctx,()=>state(ctx.mark())===save)
       await wait(180)
       if (!ctx.valid() || state(ctx.mark())!==save) throw Error()
       if (save && !ctx.skipPicker) openAfter=true
-      else note(ctx,save?'Saved to All Bookmarks':'Bookmark removed',true)
     } catch {
-      note(ctx,'Unconfirmed · Check All Bookmarks')
+      note('Unconfirmed · Check All Bookmarks')
     } finally {
       for (const event of events) window.removeEventListener(event,cancel,true)
       busy=null
@@ -239,7 +228,6 @@
     window.addEventListener('keydown',interrupt,true)
     window.addEventListener('pointerdown',interrupt,true)
     try {
-      note(ctx,'Saved to All Bookmarks',true)
       const box = await open()
       dismiss()
       choosing = true
@@ -252,22 +240,42 @@
         remove=true
         return
       }
-      const {name,row,pressed,checked}=choice
-      if (one(rows(box).filter(el=>label(el)===name))!==row ||
-          !['true','false'].includes(pressed) || row.getAttribute('aria-pressed')!==pressed) throw Error()
-      sent=true
-      note(ctx,'Updating folder…')
-      row.click()
-      await wait(380)
-      if (!ctx.valid() || ctx.cancelled) throw Error()
-      if (!visible(box)) await until(ctx,()=>location.href===ctx.page && !document.querySelector(dialog))
-      const check = visible(box) ? box : await open()
-      await until(ctx,()=>location.pathname===ctx.route && visible(check) &&
-        state(ctx.mark())===true &&
-        one(rows(check).filter(el=>label(el)===name))?.getAttribute('aria-pressed')===String(!checked))
-      note(ctx,(checked?'Removed from ':'Saved to ')+name,true)
+      const {name,row,pressed,checked,additive}=choice
+      const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
+      if (find(box,name)!==row || !['true','false'].includes(pressed) ||
+          row.getAttribute('aria-pressed')!==pressed) throw Error()
+      const previous = checked || additive ? [] : choice.previous
+      const selected = el=>el?.getAttribute('aria-pressed')==='true'
+      if (previous.some(key=>!selected(find(box,key)))) throw Error()
+
+      // X may close the native dialog after each change. Re-read its state
+      // before every write, especially before releasing an old assignment.
+      let current=box
+      async function toggle(key,on) {
+        const target=find(current,key)
+        if (!ctx.valid() || ctx.cancelled || state(ctx.mark())!==true ||
+            location.pathname!==ctx.route || one(all(dialog))!==current ||
+            target?.getAttribute('aria-pressed')!==String(!on)) throw Error()
+        sent=true
+        target.click()
+        await wait(380)
+        if (!ctx.valid() || ctx.cancelled) throw Error()
+        if (!visible(current)) {
+          await until(ctx,()=>location.href===ctx.page && !document.querySelector(dialog))
+          current=await open()
+        }
+        await until(ctx,()=>location.pathname===ctx.route && visible(current) &&
+          state(ctx.mark())===true && find(current,key)?.getAttribute('aria-pressed')===String(on))
+      }
+      await toggle(name,!checked)
+      for (const key of previous) {
+        if (!selected(find(current,name))) throw Error()
+        if (find(current,key)?.getAttribute('aria-pressed')==='false') continue
+        await toggle(key,false)
+        if (!selected(find(current,name))) throw Error()
+      }
     } catch {
-      if (!ctx.cancelled || sent) note(ctx,sent?'Unconfirmed · Check the folder on X':'Use Share → Bookmark to Folder on X')
+      if (!ctx.cancelled || sent) note(sent?'Unconfirmed · Check the folder on X':'Use Share → Bookmark to Folder on X')
       else dismiss()
     } finally {
       window.removeEventListener('keydown',interrupt,true)
@@ -295,20 +303,26 @@
           input,button{box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:10px 11px;text-align:start}
           input{outline:none;min-width:0;border-bottom:1px solid #8883}
           button{border-radius:10px;cursor:pointer}
-          svg{flex:none;width:17px;height:17px}
+          button:after{content:"";box-sizing:border-box;flex:none;width:17px;height:17px;border:1.5px solid #8889;border-radius:5px}
+          button[aria-pressed=true]:after{content:"✓";background:#087dcc;color:white;border:0;text-align:center;font:bold 13px/17px system-ui}
+          footer{display:flex;gap:5px 10px;flex-wrap:wrap;padding:8px 6px 3px;border-top:1px solid #8883;font-size:11px}
+          footer span{white-space:nowrap;opacity:.8}
+          kbd{font:inherit;font-weight:550;background:#8882;border:1px solid #8883;border-radius:4px;padding:1px 4px}
+          input:focus-visible{border-color:#1686ef}
           bdi{min-width:0;overflow-wrap:anywhere;flex:1}
           button:disabled{opacity:.5;cursor:default}
           button[aria-pressed=true]{color:${night?'#72c6ff':'#0065a9'}}
-          button:enabled:hover,button:focus-visible{background:#8882;outline:none}
-          section{outline:none;max-height:min(288px,calc(100dvh - 128px));overflow:auto;overscroll-behavior:contain;margin:4px 0}
+          input:focus + section:not(:hover) .first,button:enabled:hover,button:focus-visible{background:#8882;outline:none}
+          section{outline:none;max-height:min(268px,calc(100dvh - 182px));overflow:auto;overscroll-behavior:contain;margin:4px 0}
           small{display:block;padding:10px 11px;opacity:.7;font-size:13px}
         </style>
-        <header><button type="button" aria-pressed="true" title="Remove bookmark"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 4q0-1 1-1h12q1 0 1 1v17l-7-4-7 4Z"/></svg><bdi>All Bookmarks</bdi>✓</button></header>
-        <input hidden aria-label="Search folders" placeholder="Search folders…" autocomplete="off">
-        <section role="group" aria-label="Folders" tabindex="-1"></section>`
+        <header><button type="button" aria-pressed="true" title="Remove bookmark"><bdi>All Bookmarks</bdi></button></header>
+        <input aria-label="Search folders" placeholder="Search folders…" autocomplete="off">
+        <section role="group" aria-label="Folders" tabindex="-1"></section>
+        <footer><span><kbd>↑↓</kbd> Navigate</span><span><kbd>↵</kbd> Select</span><span title="Option-click or Option-Enter keeps existing folders"><kbd>⌥</kbd> Add too</span></footer>`
       const input=shadow.querySelector('input'), list=shadow.querySelector('section')
       const allBookmarks=shadow.querySelector('header button')
-      ctx.uncheck=allBookmarks.onclick=()=>finish({remove:true})
+      allBookmarks.onclick=()=>finish({remove:true})
       panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:7px;width:min(290px,calc(100vw - 12px));border:1px solid #8884;border-radius:18px;box-shadow:0 8px 32px #0003;background:' +
         (night?'#191b1e;color:#f5f6f7':'white;color:#101419')
       const siblings = [...box.children].filter(node=>!node.inert)
@@ -353,7 +367,6 @@
       function finish(choice) {
         if (done) return
         done=true
-        delete ctx.uncheck
         watcher.disconnect()
         clearInterval(timer)
         window.removeEventListener('click',outside,true)
@@ -364,19 +377,18 @@
       }
       function draw() {
         const fragment = document.createDocumentFragment()
-        input.hidden = entries.length<=6 && !input.value
+        const previous=entries.filter(item=>item.checked).map(item=>item.name)
         const query=input.value.trim().toLowerCase()
         for (const entry of entries) {
           const {name,checked,pressed}=entry
           if (!name.toLowerCase().includes(query)) continue
           const button=document.createElement('button')
-          button.innerHTML='<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"><path d="M3 6q0-2 2-2h5l2 3h7q2 0 2 2v9q0 2-2 2H5q-2 0-2-2Z"/></svg><bdi></bdi>'
+          button.innerHTML='<bdi></bdi>'
           button.lastChild.textContent=name
           button.setAttribute('aria-pressed',String(checked))
           button.disabled=duplicate.has(name) || !['false','true'].includes(pressed)
-          if (checked) button.append('✓')
-          button.title=button.disabled?'Check this folder in X':(checked?'Remove from ':'Add to ')+name
-          button.onclick=()=>finish(entry)
+          button.title=button.disabled?'Check this folder in X':(checked?'Remove from ':previous.length?'Move to ':'Add to ')+name
+          button.onclick=e=>finish({...entry,previous,additive:e.altKey})
           fragment.append(button)
         }
         if (!fragment.children.length) {
@@ -385,15 +397,22 @@
           fragment.append(msg)
         }
         list.replaceChildren(fragment)
+        const first=list.querySelector('button:enabled')
+        if (first) first.classList.add('first')
       }
       input.value=ctx.query||''
       input.oninput=()=>{draw();position();input.focus({preventScroll:true})}
       shadow.addEventListener('keydown',e=>{
         e.stopPropagation()
-        if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+        if (e.isComposing || e.metaKey || e.ctrlKey || (e.altKey && e.key!=='Enter')) return
         const buttons=all('button:enabled',list)
         const active=shadow.activeElement
         if (e.key==='Escape') finish()
+        else if (e.key==='Enter' && active!==allBookmarks) {
+          const target=active===input ? buttons[0] : active
+          if (!e.repeat && buttons.includes(target))
+            target.dispatchEvent(new MouseEvent('click',{altKey:e.altKey,bubbles:true}))
+        }
         else if (e.key==='Tab') {
           if ((!e.shiftKey && active===buttons.at(-1)) || (e.shiftKey && active===allBookmarks)) finish()
           else return
@@ -403,10 +422,7 @@
             const next=e.key==='ArrowDown'?i+1:(i<=0?buttons.length-1:i-1)
             buttons[next%buttons.length].focus()
           }
-        } else if (e.key==='Enter' && active===input) {
-          if (!e.repeat && buttons.length===1) buttons[0].click()
         } else if (active!==input && e.key.length===1 && e.key!==' ') {
-          input.hidden=false
           input.focus()
           return
         } else return
@@ -415,8 +431,7 @@
       readFolders()
       window.addEventListener('click',outside,true)
       window.addEventListener('resize',position)
-      const initialFocus=input.hidden?list:input
-      initialFocus.focus({preventScroll:true})
+      input.focus({preventScroll:true})
     })
   }
 })()
