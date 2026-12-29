@@ -23,6 +23,9 @@
   // Pre-arm the mask before X creates a portal. Opacity preserves layout and
   // innerText. The picker lives in the browser top layer, not the portal paint.
   css.textContent = `
+    /* X can mount the dimmer beside the dialog in a separate portal.
+       Keep native notifications visible throughout the operation. */
+    html.qf-mask #layers > div:not(:is([data-testid=toast],[role=alert],[role=status],:has([data-testid=toast],[role=alert],[role=status]))),
     html.qf-mask #layers > div:has([role=menu],[role=dialog],[data-testid=Dropdown]),
     html.qf-mask :is([role=menu],[role=dialog],[data-testid=Dropdown]),
     html.qf-mask [data-testid=mask],
@@ -30,7 +33,8 @@
       opacity:0!important; pointer-events:none!important; transition:none!important
     }
     .qf-panel {pointer-events:auto!important}
-    html.qf-mask #layers > div:has([role=dialog]){background:transparent!important;backdrop-filter:none!important}
+    html.qf-mask #layers,html.qf-mask #layers::before,html.qf-mask #layers::after,
+    html.qf-mask #layers > div:has([role=dialog]){background:transparent!important;backdrop-filter:none!important;box-shadow:none!important}
     .qf-panel::backdrop, html.qf-mask dialog::backdrop {background:transparent!important;backdrop-filter:none!important}
     html.qf-views .qf-empty{display:none!important}
     html.qf-views [role=group]:has(.qf-empty){justify-content:space-between!important}
@@ -211,6 +215,7 @@
     let sent = false, choosing = false, owned, remove = false
     const mask = document.documentElement.classList
     const interrupt = e => {
+      if (e.key==='Escape') ctx.escaped=true
       if (choosing || !e.isTrusted) return
       if (e.composedPath().some(el=>el.classList?.contains('qf-panel')) && e.type==='pointerdown') return
       if (sent && e.type==='keydown' && e.key!=='Escape') {
@@ -270,7 +275,17 @@
       mask.remove('qf-mask')
       busy = null
       if (remove && ctx.valid()) await changeBookmark(ctx,false)
-      else if (ctx.valid() && location.href===ctx.page) ctx.mark()?.focus({preventScroll:true})
+      else if (ctx.valid() && location.href===ctx.page) {
+        if (ctx.escaped) {
+          // X can return focus to Share when its dialog closes.
+          const release=()=>{
+            const active=document.activeElement
+            if (active===ctx.mark() || (ctx.post.contains(active) && active.matches(share))) active.blur()
+          }
+          release()
+          requestAnimationFrame(release)
+        } else ctx.mark()?.focus({preventScroll:true})
+      }
     }
     async function update(box,choice) {
       choosing=false
@@ -336,9 +351,8 @@
           bdi,output{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
           output{opacity:.82}
           button:disabled{opacity:.5;cursor:default}
-          button{transition:background-color .12s ease-out}
-          section:has(button:enabled:hover) button:focus:not(:hover){background:transparent}
-          button:enabled:hover,button:focus{background:${night?'#222':'#f0f2f3'}}
+          button{transition:none}
+          :host(.pointer) button:enabled:hover,:host(:not(.pointer)) button:focus{background:${night?'#222':'#f0f2f3'}}
           section{outline:none;max-height:min(320px,calc(100dvh - 116px));overflow:auto;overscroll-behavior:contain;margin:3px 0;scrollbar-width:thin}
           small{display:block;padding:6px 8px;opacity:.7;font-size:12px}
         </style>
@@ -351,7 +365,7 @@
       const add=shadow.querySelector('footer span:last-child')
       const allBookmarks=shadow.querySelector('header button')
       allBookmarks.onclick=e=>{if (!e.altKey) finish({remove:true})}
-      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:4px;width:min(248px,calc(100vw - 12px));border:1px solid #80808042;border-radius:17px;box-shadow:0 3px 14px #0002;background:' +
+      panel.style.cssText = 'position:fixed;inset:auto;margin:0;box-sizing:border-box;max-height:calc(100dvh - 12px);padding:4px;width:min(248px,calc(100vw - 12px));border:1px solid #80808042;border-radius:17px;box-shadow:0 2px 8px #0001;background:' +
         (night?'#141414;color:#f7f7f7':'white;color:#101419')
       panel.style.setProperty('--font',ctx.font || 'system-ui')
       panel.style.setProperty('--size',ctx.size+'px')
@@ -490,7 +504,12 @@
         ctx.resume=null
         hints()
       }
+      panel.addEventListener('pointermove',e=>{
+        if (e.movementX || e.movementY) panel.classList.add('pointer')
+      })
       shadow.addEventListener('keydown',e=>{
+        panel.classList.remove('pointer')
+        if (e.key==='Escape') ctx.escaped=true
         e.stopPropagation()
         if (e.isComposing || updating) return
         const key=e.key
@@ -521,6 +540,13 @@
         e.preventDefault()
       })
       readFolders()
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const y=panel.style.transformOrigin.startsWith('bottom')?3:-3
+        panel.animate([
+          {opacity:0,transform:'translateY('+y+'px) scale(.965)'},
+          {opacity:1,transform:'none'}
+        ],{duration:145,easing:'cubic-bezier(.2,.65,.3,1)'})
+      }
       window.addEventListener('click',outside,true)
       window.addEventListener('resize',position)
     })

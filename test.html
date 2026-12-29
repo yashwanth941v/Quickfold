@@ -67,9 +67,12 @@ $('[aria-label=Share]').onclick=()=>{
   const d=document.createElement('div')
   d.setAttribute('role','dialog')
   d.innerHTML='<div>Add to Folder<button aria-label="Close">Close</button><button>All Bookmarks</button><button>Create a new Bookmark Folder</button></div>'
-  $('#layers').append(d)
+  const dim=document.createElement('div')
+  dim.className='dim'
+  dim.style.cssText='position:fixed;inset:0;background:#0008'
+  $('#layers').append(dim,d)
   if(getComputedStyle(d).opacity!=='0') flash=true
-  const close=()=>{d.remove();route(initial)}
+  const close=()=>{d.remove();dim.remove();route(initial);$('[aria-label=Share]').focus()}
   d.querySelector('[aria-label]').onclick=close
   if (mode==='Late') setTimeout(()=>d.firstChild.insertAdjacentHTML('beforeend','<button aria-pressed="false">Delayed</button>'),180)
   for(const name of (mode==='Late'?[]:sets[mode]||sets['Demo data'])){
@@ -89,7 +92,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=10"></script>
+<script src="extension/quickfold.js?v=11"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -124,8 +127,11 @@ async function run(){
  mark.click()
  await delay(390)
  assert(saves===1 && shadow.host.isConnected && mark.ariaPressed==='true','one click saves and opens')
+ assert(getComputedStyle($('.dim')).opacity==='0','sibling dimmer suppressed')
+ assert(getComputedStyle(shadow.activeElement).transitionDuration==='0s','instant row highlight')
  escape()
  await delay(70)
+ assert(document.activeElement!==mark && document.activeElement!==$('[aria-label=Share]'),'Escape leaves no toolbar ring')
  assert(!shadow.host.isConnected && removed===0 && mark.ariaPressed==='true','dismiss keeps save')
  await start()
  assert(saves===1 && removed===0 && remove().ariaPressed==='true' && shadow.querySelector('footer kbd'),'All Bookmarks is a checked toggle')
