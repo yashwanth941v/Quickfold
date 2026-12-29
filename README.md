@@ -9,6 +9,8 @@ Click the bookmark to save a new post or edit a saved one. Dismiss the picker to
 
 The picker opens once X supplies the folder rows and dismisses its own sheet. A slow connection can delay opening. Quickfold rechecks each choice in X before applying it.
 
+After a fresh save, **?** means X is still reporting a checked folder without a confirmed assignment. Select that row to recheck and save if missing. If X keeps returning the old check, Quickfold stops without toggling it. Reopen the picker later or check the folder directly. A move skips uncertain folders.
+
 Moves use separate X actions. If interrupted, the post may remain in multiple folders. Reopen the picker to check.
 
 The toolbar popup includes **Show views instead of Grok**. It defaults to off. Quickfold uses counts exposed by X in the action label. Otherwise it hides that slot and spaces the remaining actions across the row.
@@ -19,7 +21,7 @@ In a Chromium extensions manager enable developer mode and load the unpacked `ex
 
 ## Scope
 
-Uses the English X timeline, native bookmark control, and Share → Bookmark to Folder. No extra network requests, credentials, bookmark history or folder cache. Only the views preference is stored locally. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
+Uses the English X timeline, native bookmark control, and Share → Bookmark to Folder. No direct network requests or credentials. Only the views preference is stored on disk. The tab temporarily tracks fresh bookmark IDs and conflicting folder names in memory. Reloading clears this protection, and existing bookmarks rely on X’s displayed state. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
 
 ## Browser tests
 

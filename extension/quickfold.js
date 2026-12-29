@@ -181,6 +181,9 @@
     }
     throw Error('Unavailable')
   }
+  // A fresh bookmark only confirms All Bookmarks. X can replay old checks
+  // across repeated opens. Keep conflicts in this tab until X clears them.
+  const freshSaves=new Map()
   async function changeBookmark(ctx,save) {
     busy = ctx
     let openAfter = false
@@ -199,7 +202,10 @@
       await until(ctx,()=>state(ctx.mark())===save)
       if (!save) await wait(180)
       if (!ctx.valid() || state(ctx.mark())!==save) throw Error()
-      if (save && !ctx.skipPicker) openAfter=true
+      if (save) {
+        freshSaves.set(ctx.id,null)
+        openAfter=!ctx.skipPicker
+      } else freshSaves.delete(ctx.id)
     } catch {
       note('Unconfirmed · Check All Bookmarks')
     } finally {
@@ -260,13 +266,21 @@
       const box = owned?.isConnected ? owned : one(all(dialog).filter(el=>/Add to Folder/i.test(label(el))))
       box?.querySelector('button[aria-label="Close"]')?.click()
     }
-    // Only retain the visible choices for the lifetime of this picker.
     // Closing the native dialog releases its overlay, focus trap and scroll lock.
     async function snapshot(box) {
+      const pending=freshSaves.get(ctx.id)
+      const conflicts=pending ?? new Set()
       const folders=rows(box).map(row=>{
-        const pressed=row.getAttribute('aria-pressed')
-        return {name:label(row),pressed,checked:pressed==='true'}
+        const name=label(row), pressed=row.getAttribute('aria-pressed')
+        if (pending===null && pressed==='true') conflicts.add(name)
+        if (pressed==='false') conflicts.delete(name)
+        const uncertain=conflicts.has(name)
+        return {name,pressed,uncertain,checked:!uncertain && pressed==='true'}
       })
+      if (pending!==undefined && folders.length) {
+        if (conflicts.size) freshSaves.set(ctx.id,conflicts)
+        else freshSaves.delete(ctx.id)
+      }
       closeOwned()
       await until(ctx,()=>location.href===ctx.page && !document.querySelector(dialog+','+menu))
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
@@ -329,7 +343,8 @@
       choosing = true
       remove=await picker(initial,ctx,update)
     } catch {
-      if (!ctx.cancelled || sent) note(sent?'Unconfirmed · Check the folder on X':'Use Share → Bookmark to Folder on X')
+      if (ctx.conflict && !ctx.cancelled) note('Folder unconfirmed · Reopen the picker later')
+      else if (!ctx.cancelled || sent) note(sent?'Unconfirmed · Check the folder on X':'Use Share → Bookmark to Folder on X')
       else dismiss()
     } finally {
       window.removeEventListener('keydown',interrupt,true)
@@ -354,7 +369,17 @@
       const box=await open()
       const {name,pressed,checked,additive}=choice
       const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
-      if (!['true','false'].includes(pressed) ||
+      if (choice.uncertain) {
+        // Never toggle a possibly stale positive to try to force a save.
+        for (let i=0;i<20 && find(box,name)?.ariaPressed==='true';i++) {
+          if (!ctx.valid() || ctx.cancelled || !visible(box)) throw Error()
+          await wait(32)
+        }
+        if (find(box,name)?.ariaPressed!=='false') {
+          ctx.conflict=true
+          throw Error()
+        }
+      } else if (!['true','false'].includes(pressed) ||
           find(box,name)?.getAttribute('aria-pressed')!==pressed) throw Error()
       const previous = checked || additive ? [] : choice.previous
       const selected = el=>el?.getAttribute('aria-pressed')==='true'
@@ -380,6 +405,8 @@
           state(ctx.mark())===true && find(current,key)?.getAttribute('aria-pressed')===String(on))
       }
       await toggle(name,!checked)
+      const conflicts=freshSaves.get(ctx.id)
+      if (conflicts?.delete(name) && !conflicts.size) freshSaves.delete(ctx.id)
       for (const key of previous) {
         if (!selected(find(current,name))) throw Error()
         if (find(current,key)?.getAttribute('aria-pressed')==='false') continue
@@ -448,6 +475,7 @@
           button{display:flex;align-items:center;gap:var(--gap,12px);box-sizing:border-box;color:inherit;background:none;font:inherit;border:0;width:100%;padding:0 var(--inset);height:var(--row-height);letter-spacing:inherit;font-feature-settings:inherit;text-align:start;border-radius:var(--row-radius);corner-shape:var(--shape);cursor:pointer;outline:none}
           button:before{content:"";box-sizing:border-box;flex:none;width:var(--icon,18px);height:var(--icon,18px);border:1px solid #8889;border-radius:4px}
           button[aria-pressed=true]:before{content:"✓";background:${night?'#e7e9ea':'#0f1419'};color:${night?'#141414':'white'};border:0;text-align:center;font:bold 13px/var(--icon,18px) system-ui}
+          button[aria-pressed=mixed]:before{content:"?";text-align:center;font:600 12px/calc(var(--icon,18px) - 2px) system-ui;opacity:.75}
           header:after,footer:before{content:"";display:block;height:1px;background:#8883;margin-inline:var(--inset)}
           header:after{margin-block:3px}
           footer{position:relative;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:8px var(--inset) 4px;font:500 11px/18px system-ui;white-space:nowrap}
@@ -502,9 +530,9 @@
       function hints() {
         const active=shadow.activeElement
         const checked=active?.ariaPressed==='true'
-        const verb=active===allBookmarks?'Unsave':checked?'Uncheck':'Save'
+        const verb=active===allBookmarks?'Unsave':active?.ariaPressed==='mixed'?'Save if missing':checked?'Uncheck':'Save'
         action.innerHTML=active===list?'':'<kbd>↩︎</kbd> '+verb
-        add.hidden=active===allBookmarks || active===list
+        add.hidden=active===allBookmarks || active===list || active?.ariaPressed==='mixed'
         if (!query) echo.innerHTML=`<kbd aria-label="Up and down">${arrows}</kbd>`
       }
       shadow.addEventListener('focusin',e=>{
@@ -593,9 +621,9 @@
           const button=document.createElement('button')
           button.innerHTML='<bdi></bdi>'
           button.lastChild.textContent=name
-          button.setAttribute('aria-pressed',String(checked))
+          button.setAttribute('aria-pressed',entry.uncertain?'mixed':String(checked))
           button.disabled=duplicate.has(name) || !['false','true'].includes(pressed)
-          button.title=button.disabled?'Check this folder in X':(checked?'Remove from ':'Save to ')+name
+          button.title=button.disabled?'Check this folder in X':entry.uncertain?'Recheck and save if missing':(checked?'Remove from ':'Save to ')+name
           button.onclick=e=>finish({...entry,previous,additive:e.altKey},button)
           fragment.append(button)
         }
