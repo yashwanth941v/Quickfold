@@ -527,7 +527,7 @@
       if (location.href!==ctx.page || ctx.blocked()) throw Error()
       if (choice.remove) return
       mask.add('qf-mask')
-      const box=await open()
+      let box=await open()
       const {name,pressed,checked,additive}=choice
       const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
       if (choice.uncertain) {
@@ -535,6 +535,18 @@
         for (let i=0;i<20 && find(box,name)?.ariaPressed==='true';i++) {
           if (!ctx.valid() || ctx.cancelled || !visible(box)) throw Error()
           await wait(32)
+        }
+        // A mounted sheet can keep the old check indefinitely. Refresh the
+        // read once, while the picker is still active. Never retry a write.
+        if (find(box,name)?.ariaPressed==='true') {
+          await snapshot(box)
+          for (let i=0;i<14;i++) {
+            if (ctx.cancelled || !ctx.valid() || ctx.blocked() || state(ctx.mark())!==true) throw Error()
+            await wait(100)
+          }
+          if (ctx.cancelled || !ctx.valid() || state(ctx.mark())!==true) throw Error()
+          mask.add('qf-mask')
+          box=await open()
         }
         if (find(box,name)?.ariaPressed!=='false') {
           const folders=await snapshot(box)
@@ -694,7 +706,7 @@
       function hints() {
         const active=shadow.activeElement
         const checked=active?.ariaPressed==='true'
-        const verb=active===allBookmarks?'Unsave':checked?'Uncheck':'Save'
+        const verb=active===allBookmarks?'Unsave':checked?'Uncheck':active?.ariaPressed==='mixed'?'Check':'Save'
         action.innerHTML=active===list?'':'<kbd>↩︎</kbd> '+verb
         add.hidden=active===allBookmarks || active===list
         if (!query) echo.innerHTML=`<kbd aria-label="Up and down">${arrows}</kbd>`
@@ -753,6 +765,10 @@
           else {
             panel.setAttribute('aria-busy','true')
             row.setAttribute('aria-busy','true')
+            if (choice.uncertain) {
+              echo.textContent='Checking X…'
+              action.textContent=''
+            }
             ctx.resume=choice.name
           }
           try {
@@ -762,6 +778,10 @@
               panel.removeAttribute('aria-busy')
               updating=false
               readFolders(folders)
+              if (choice.uncertain && shadow.activeElement?.ariaPressed==='mixed') {
+                echo.textContent='Unverified'
+                action.innerHTML='<kbd>↩︎</kbd> Retry'
+              }
               return
             }
           } catch (error) {
