@@ -349,9 +349,41 @@
     return all('button[aria-pressed],[role="button"][aria-pressed]',box)
       .filter(el=>visible(el) && label(el) && !el.matches(':disabled,[aria-disabled=true]'))
   }
+  // Follow X's own permalink once. Never replay the save on the detail page.
+  async function toDetail(ctx) {
+    const link=own(ctx.post,'a[href*="/status/"]').find(a=>visible(a) &&
+      a.origin===location.origin && statusId(a.pathname)===ctx.id && (!a.target || a.target==='_self'))
+    if (!link || state(ctx.mark())!==true) return
+    const user=account()
+    const cancel=e=>{ if (e.type==='pointerdown' || e.key==='Escape') ctx.cancelled=true }
+    window.addEventListener('pointerdown',cancel,true)
+    window.addEventListener('keydown',cancel,true)
+    try {
+      link.click()
+      for (let i=0;i<100 && !ctx.cancelled && !document.hidden && user===account();i++) {
+        if (statusId(location.pathname)===ctx.id) {
+          if (!document.querySelector(dialog)) {
+            const post=shortcutPost(ctx.id)
+            const next=post && context(getMark(post))
+            if (next?.id===ctx.id && state(next.mark())===true &&
+                own(post,share).some(visible)) return next
+          }
+        } else if (location.href!==ctx.page) return
+        await wait(32)
+      }
+    } finally {
+      window.removeEventListener('pointerdown',cancel,true)
+      window.removeEventListener('keydown',cancel,true)
+    }
+  }
   async function launch(ctx) {
     if (!ctx.valid() || ctx.blocked()) return
     busy = ctx
+    if (ctx.viewer) {
+      try { ctx=await toDetail(ctx) } finally { busy=null }
+      if (!ctx) return
+      return launch(ctx)
+    }
     let sent = false, choosing = false, owned, remove = false
     const mask = document.documentElement.classList
     const interrupt = e => {
@@ -373,37 +405,7 @@
       if (e.type==='keydown' && e.key!=='Escape') return
       ctx.cancelled = true
     }
-    // X replaces the photo viewer when Share opens Add to Folder. Render
-    // that same native page in its own browsing context for media only.
-    let frame
-    const frameDialog=()=>{
-      const doc=frame?.contentDocument
-      if (!doc || doc.location.pathname!==ctx.route || ctx.blocked() || state(ctx.mark())!==true) return
-      const profile=doc.querySelector('a[data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"]')
-      if (profile && account() && profile.pathname.slice(1).toLowerCase()!==account()) return
-      const box=one(all(dialog,doc).filter(visible))
-      if (box && /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box))) return box
-    }
-    async function mediaSheet() {
-      if (!ctx.valid() || ctx.cancelled || ctx.blocked() || state(ctx.mark())!==true) throw Error()
-      frame?.remove()
-      frame=document.createElement('iframe')
-      frame.inert=true
-      frame.tabIndex=-1
-      frame.setAttribute('aria-hidden','true')
-      frame.setAttribute('sandbox','allow-same-origin allow-scripts')
-      frame.style.cssText='position:fixed;inset:0;width:1100px;height:750px;opacity:0;pointer-events:none;border:0'
-      frame.src=ctx.route
-      document.body.append(frame)
-      const box=await until(ctx,()=>{
-        const sheet=frameDialog()
-        if (sheet && rows(sheet).length) return sheet
-      })
-      ctx.inFolder=true
-      return box
-    }
     async function open() {
-      if (ctx.viewer) return frameDialog() || mediaSheet()
       const button = one(own(ctx.post,share).filter(visible))
       if (!button || location.href!==ctx.page || ctx.blocked()) throw Error()
       button.click()
@@ -443,7 +445,6 @@
         const uncertain=pressed==='true' && confirmed?.has(name)===false
         return {name,pressed,uncertain,checked:!uncertain && pressed==='true'}
       })
-      if (ctx.viewer) return folders
       closeOwned()
       await until(ctx,ctx.restore)
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
@@ -496,24 +497,12 @@
     }
     document.addEventListener('focus',onFocus,true)
     releaseToolbar()
-    if (!ctx.viewer) {
-      portals.observe(document.body,{subtree:true,childList:true})
-      mask.add('qf-mask')
-    }
+    portals.observe(document.body,{subtree:true,childList:true})
+    mask.add('qf-mask')
     window.addEventListener('keydown',interrupt,true)
     window.addEventListener('pointerdown',interrupt,true)
     try {
-      let initial
-      if (ctx.viewer) {
-        ctx.menuStyle={fontFamily:getComputedStyle(ctx.mark()).fontFamily,fontSize:'15px',fontWeight:'700',
-          lineHeight:'20px','--row-height':'40px','--row-radius':'11px','--inset':'12px'}
-        try { initial=await snapshot(await open()) }
-        catch {
-          if (ctx.cancelled || !ctx.valid() || ctx.blocked() || state(ctx.mark())!==true) throw Error()
-          frame?.remove()
-          initial=[]
-        }
-      } else initial=await snapshot(await open())
+      const initial=await snapshot(await open())
       choosing = true
       remove=await picker(initial,ctx,update)
     } catch {
@@ -521,8 +510,7 @@
     } finally {
       window.removeEventListener('keydown',interrupt,true)
       window.removeEventListener('pointerdown',interrupt,true)
-      frame?.remove()
-      if (!ctx.viewer) closeOwned()
+      closeOwned()
       for (let i=0;i<15 && ctx.valid() && (owned?.isConnected || location.pathname===ctx.route);i++) await wait(20)
       portals.disconnect()
       for (const el of dimmers) el.classList.remove('qf-dimmer')
@@ -538,7 +526,7 @@
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
       if (location.href!==ctx.page || ctx.blocked()) throw Error()
       if (choice.remove) return
-      if (!ctx.viewer) mask.add('qf-mask')
+      mask.add('qf-mask')
       const box=await open()
       const {name,pressed,checked,additive}=choice
       const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
@@ -562,8 +550,7 @@
       // X may close the native dialog after each change. Re-read its state
       // before every write, especially before releasing an old assignment.
       let current=box
-      const sameSheet=()=>ctx.viewer ? frameDialog()===current :
-        location.pathname===ctx.route && one(ctx.dialogs())===current
+      const sameSheet=()=>location.pathname===ctx.route && one(ctx.dialogs())===current
       async function toggle(key,on) {
         const target=find(current,key)
         if (!ctx.valid() || ctx.cancelled || !ctx.inFolder ||
@@ -574,8 +561,7 @@
         target.click()
         await wait(380)
         if (!ctx.valid() || ctx.cancelled) throw Error()
-        if (ctx.viewer) current=await mediaSheet()
-        else if (!visible(current)) {
+        if (!visible(current)) {
           await until(ctx,ctx.restore)
           current=await open()
         }
@@ -693,7 +679,7 @@
         if (property.startsWith('--')) panel.style.setProperty(property,value)
         else panel.style[property]=value
       }
-      (ctx.viewer || document.body).append(panel)
+      document.body.append(panel)
       panel.showPopover()
       let entries=[], duplicate, buttons=[], query=ctx.query||'', reset
       const focus=button=>{
@@ -809,7 +795,7 @@
         }
         if (!fragment.children.length) {
           const msg=document.createElement('small')
-          msg.textContent=ctx.viewer?'Folders unavailable':'No folders to show'
+          msg.textContent='No folders to show'
           fragment.append(msg)
         }
         list.replaceChildren(fragment)

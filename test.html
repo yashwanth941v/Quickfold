@@ -58,7 +58,6 @@ mark.onclick=()=>{
  if(mark.ariaPressed==='true'){removed++;membership.clear();saved(false)}
  else{saves++;saved(true)}
 }
-let replaceViewer=false, exitViewer=false
 const route=path=>history.replaceState(null,'',path)
 $('[aria-label=Share]').onclick=()=>{
  const m=document.createElement('div')
@@ -70,8 +69,6 @@ $('[aria-label=Share]').onclick=()=>{
  if(getComputedStyle(m).opacity!=='0') flash=true
  m.onclick=()=>{
   m.remove()
-  const viewer=replaceViewer && mark.closest('[role=dialog]')
-  if (viewer) viewer.remove()
   route('/i/bookmarks/add/'+routeId)
   const d=document.createElement('div')
   d.setAttribute('role','dialog')
@@ -86,19 +83,9 @@ $('[aria-label=Share]').onclick=()=>{
   const close=()=>{
     d.remove()
     dim.remove()
-    if (viewer && exitViewer) {
-      route('/demo/status/'+routeId)
-      return
-    }
     route(initial)
-    if (viewer) setTimeout(()=>{
-      const replacement=viewer.cloneNode(false)
-      replacement.append(mark.closest('article'))
-      $('#layers').append(replacement)
-    },50)
     $('[aria-label=Share]')?.focus()
   }
-  if (viewer) d.querySelector('[aria-label]').outerHTML='<div role="button" aria-label="Close">×</div>'
   d.querySelector('[aria-label]').onclick=close
   if (mode==='Late') setTimeout(()=>d.firstChild.insertAdjacentHTML('beforeend','<button aria-pressed="false">Delayed</button>'),900)
   for(const name of (mode==='Late'?[]:sets[mode]||sets['Demo data'])){
@@ -538,40 +525,19 @@ async function shortcuts(){
  viewer.append(post)
  $('#layers').append(viewer)
  post.insertAdjacentHTML('afterbegin','<a href="/demo/status/4"><time>Main</time></a>')
- sibling(4,20)
- let exits=0, sheets=0
- const monitor=new MutationObserver(records=>{
-   for(const record of records) for(const n of record.removedNodes)
-     if(n===viewer || n.contains(viewer)) exits++
- })
- monitor.observe(document.body,{subtree:true,childList:true})
- const moved=()=>exits++
- navigation.addEventListener('currententrychange',moved)
- const src=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'src')
- Object.defineProperty(HTMLIFrameElement.prototype,'src',{...src,set(value){
-   if(value!=='/i/bookmarks/add/4') return src.set.call(this,value)
-   sheets++
-   this.addEventListener('load',()=>{
-     const doc=this.contentDocument
-     doc.defaultView.history.replaceState(null,'',value)
-     const box=doc.createElement('div')
-     box.role='dialog'
-     box.textContent='Add to Folder All Bookmarks'
-     doc.body.append(box)
-     for(const name of sets['Demo data']){
-       const row=doc.createElement('button')
-       row.ariaPressed=String(membership.has(name))
-       row.textContent=name
-       row.onclick=()=>{
-         writes++
-         membership.has(name)?membership.delete(name):membership.add(name)
-         box.remove()
-       }
-       box.append(row)
-     }
-   },{once:true})
-   src.set.call(this,'/folder-fixture.html')
- }})
+ const background=sibling(4,20)
+ let transitions=0
+ const permalink=post.querySelector(':scope > a')
+ permalink.innerHTML='Date'
+ permalink.onclick=e=>{
+   e.preventDefault()
+   transitions++
+   viewer.remove()
+   background.remove()
+   route('/demo/status/4')
+   initial=location.href
+   setTimeout(()=>main.append(post),40)
+ }
  const extra=document.createElement('div')
  extra.role='dialog'
  document.body.append(extra)
@@ -581,7 +547,8 @@ async function shortcuts(){
  assert(saves===baseline+2,'another dialog still blocks viewer saves')
  extra.remove()
  mark.click()
- await delay(250)
+ await delay(400)
+ assert(transitions===1 && !viewer.isConnected && location.pathname==="/demo/status/4","viewer to detail once")
  assert(saves===baseline+3 && shadow.host.isConnected,'media sidebar click saves and opens picker')
  assert(getComputedStyle(mark).color==='rgb(183, 154, 255)','confirmed Quickfold save uses violet')
  const [marker]=Object.keys(colors)
@@ -589,7 +556,7 @@ async function shortcuts(){
  const before=writes
  shadow.querySelector('section button').click()
  await delay(650)
- assert(writes>before && viewer.isConnected && location.href===initial,'folder write returns to viewer')
+ assert(writes>before && !viewer.isConnected && location.href===initial,'folder write stays on detail')
  pressB()
  await delay(220)
  assert(shadow.host.isConnected && saves===baseline+3 && removed===prior,'media B edits without touching background or unsaving')
@@ -611,49 +578,35 @@ async function shortcuts(){
  saved(true)
  await delay(90)
  assert(!mark.matches('.qf-saved'),'external save keeps native color')
- replaceViewer=true
- membership.clear()
- saved(false)
- const total=saves, count=writes
- mark.click()
- await delay(330)
- assert(saves===total+1 && shadow.host.isConnected && !$('.dim') && viewer.isConnected,'new save keeps the original viewer')
- shadow.querySelector('section button').click()
- await delay(800)
- assert(writes===count+1 && membership.size===1 && location.href===initial && !$('.dim'),'folder assignment preserves the viewer')
- mark.click()
- await delay(320)
- assert(shadow.host.isConnected && shadow.querySelector('section button').ariaPressed==='true' && removed===prior,'saved media reopens with verified folder')
- shadow.querySelectorAll('section button')[1].dispatchEvent(new MouseEvent('click',{altKey:true}))
- await delay(800)
- assert(shadow.host.matches(':popover-open') && membership.size===2 && writes===count+2,'Option selection keeps the same viewer')
- await closePicker()
-
- exitViewer=true
- const previousWrites=writes
- mark.click()
- await delay(320)
- assert(shadow.host.matches(':popover-open') && location.href===initial && viewer.isConnected,'viewer stays mounted while editing')
- shadow.querySelector('section button').click()
- await delay(950)
- assert(membership.size===1 && writes===previousWrites+1 && removed===prior && mark.isConnected && location.href===initial,'uncheck one folder and stay in viewer with bookmark intact')
+ const reopen=()=>{
+   route('/demo/status/4/photo/2')
+   viewer.append(post)
+   $('#layers').append(viewer)
+ }
+ reopen()
  pressB()
- await delay(350)
- assert(shadow.host.matches(':popover-open') && shadow.querySelector('section button').ariaPressed==='false','reopen after folder removal')
- shadow.querySelector('header button').click()
  await delay(400)
- assert(removed===prior+1 && mark.ariaPressed==='false' && mark.isConnected && location.href===initial,'uncheck All Bookmarks once without closing viewer')
- saved(true)
- const duplicate=mark.cloneNode(true)
- mark.after(duplicate)
+ assert(transitions===2 && shadow.host.isConnected && removed===prior,'saved media B opens detail without unsaving')
+ const selected=shadow.querySelector('section button[aria-pressed=true]')
+ assert(selected,'assigned folder still checked')
+ selected.click()
+ await delay(750)
+ assert(membership.size===0 && removed===prior && location.href===initial,'uncheck folder keeps bookmark on detail')
+ reopen()
  mark.click()
- await delay(60)
- assert(removed===prior+1 && !shadow.host.isConnected,'ambiguous media edit cannot fall through to native unsave')
- duplicate.remove()
- assert(sheets>0 && exits===0 && viewer.isConnected && !document.querySelector('iframe'),'no viewer detach, top navigation or frame leak')
- monitor.disconnect()
- navigation.removeEventListener('currententrychange',moved)
- Object.defineProperty(HTMLIFrameElement.prototype,'src',src)
+ await delay(400)
+ assert(transitions===3 && shadow.host.isConnected,'saved sidebar click edits on detail')
+ key(shadow.activeElement,'Home')
+ key(shadow.activeElement,'Enter')
+ await delay(400)
+ assert(removed===prior+1 && mark.ariaPressed==='false' && location.href===initial,'remove once from All Bookmarks on detail')
+ saved(true)
+ reopen()
+ permalink.remove()
+ mark.click()
+ await delay(100)
+ assert(viewer.isConnected && transitions===3 && removed===prior+1 && !shadow.host.isConnected,'no permalink cannot unsave or navigate')
+
 }
 (params.has('viewerOnly')?shortcuts().then(()=>document.title='PASS Quickfold'):run()).catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
 </script>
