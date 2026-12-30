@@ -4,17 +4,30 @@
   const one = items => items.length === 1 ? items[0] : null
   const label = el => el.innerText.trim()
   const share = 'button[aria-label="Share"],[role="button"][aria-label="Share"]'
-  const bookmark = 'button:is([data-testid="bookmark"],[data-testid="removeBookmark"],[aria-label="Bookmark"],[aria-label="Remove bookmark"])'
+  const bookmark = 'button:is([data-testid="bookmark"],[data-testid="removeBookmark"],[aria-label="Bookmark"],[aria-label="Remove bookmark"],[aria-label="Bookmarked"],[aria-label$=". Bookmark" i],[aria-label$=". Bookmarked" i],[aria-label$=". Remove bookmark" i])'
   const dialog = '[role="dialog"]', menu = '[role="menu"]'
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   const dark = () => Number(getComputedStyle(document.body).backgroundColor.match(/\d+/)?.[0]) < 125
-  const identity = post => all('a[href*="/status/"]',post).find(a => /\/status\/\d+$/.test(a.pathname))?.pathname.split('/').pop()
-  const getMark = post => one(all(bookmark,post).filter(visible))
+  const statusId = path => path.match(/^\/(?:[\w]+|i\/web)\/status\/(\d+)\/?$/)?.[1]
+  const own = (post,selector) => all(selector,post).filter(el=>el.closest('article')===post)
+  const getMark = post => one(own(post,bookmark).filter(visible))
+  const counted = /^[\d,.]+[kmb]?\s+bookmarks?\.\s+/i
+  function identity(post,detail=statusId(location.pathname)) {
+    // A quote can precede the main timestamp on detail pages.
+    const links=own(post,'a[href*="/status/"]').filter(a=>statusId(a.pathname) &&
+      !a.parentElement.closest('[role=link],[data-testid=tweetText]'))
+    const timed=links.filter(a=>a.querySelector('time'))
+    const ids=[...new Set((timed.length?timed:links).map(a=>statusId(a.pathname)))]
+    if (ids.length) return one(ids)
+    // Only the expanded toolbar can borrow the page ID. Keep it while X
+    // temporarily navigates to the folder dialog.
+    if (detail && counted.test(getMark(post)?.ariaLabel)) return detail
+  }
   const state = el => {
     if (!el || el.matches(':disabled,[aria-disabled=true]')) return null
-    const name = el.getAttribute('aria-label')?.toLowerCase()
+    const name = el.getAttribute('aria-label')?.trim().replace(counted,'').toLowerCase()
     const on = el.getAttribute('aria-pressed')
-    if (name === 'remove bookmark' && on !== 'false' && el.dataset.testid !== 'bookmark') return true
+    if ((name === 'remove bookmark' || name === 'bookmarked') && on !== 'false' && el.dataset.testid !== 'bookmark') return true
     if (name === 'bookmark' && on !== 'true' && el.dataset.testid !== 'removeBookmark') return false
     return null
   }
@@ -123,13 +136,51 @@
   function context(el) {
     const post = el?.closest('article')
     if (!post || el !== getMark(post)) return
-    const id = identity(post), page = location.href
+    const detail=statusId(location.pathname), page=location.href
+    const id=identity(post,detail)
     if (!id) return
     const route = '/i/bookmarks/add/' + id
     return {post,id,page,route,rect:el.getBoundingClientRect(),mark:()=>getMark(post),
-      valid:()=>post.isConnected && identity(post)===id && !document.hidden &&
+      valid:()=>post.isConnected && identity(post,detail)===id && !document.hidden &&
         (location.href===page || location.pathname===route)}
   }
+
+  function fullyVisible(post,rect) {
+    const {top,bottom,left,right,width,height}=rect
+    if (top<0 || left<0 || bottom>innerHeight || right>innerWidth || width<2 || height<2) return false
+    // Test the edges too. X's sticky tab bar can cover an otherwise in-bounds post.
+    const x=(left+right)/2
+    return [top+1,(top+bottom)/2,bottom-1].every(y=>post.contains(document.elementFromPoint(x,y)))
+  }
+
+  function shortcutPost(detail) {
+    const root=document.querySelector('[data-testid=primaryColumn]') || document.querySelector('main')
+    if (!root) return
+    const posts=all('article',root).filter(post=>!post.parentElement.closest('article,aside') && visible(post))
+    if (detail) return one(posts.filter(post=>identity(post,detail)===detail))
+    return posts.map(post=>({post,rect:post.getBoundingClientRect()}))
+      .filter(({post,rect})=>fullyVisible(post,rect) && getMark(post))
+      .sort((a,b)=>a.rect.top-b.rect.top)[0]?.post
+  }
+
+  // Leave editing, picker typeahead and X's G then B navigation alone.
+  let prefixUntil=0
+  window.addEventListener('keydown',e=>{
+    if (busy || e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey ||
+        e.composedPath().some(el=>el.isContentEditable || el.matches?.('input,textarea,select,[role=textbox],[role=searchbox],[role=combobox]'))) return
+    const key=e.key.toLowerCase()
+    const prefix=performance.now()<prefixUntil
+    prefixUntil=key==='g'?performance.now()+1000:0
+    if (key!=='b' || prefix || document.hidden || document.querySelector(dialog+','+menu)) return
+    const detail=statusId(location.pathname)
+    if (!detail && !['/','/home','/home/'].includes(location.pathname)) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (e.repeat) return
+    const post=shortcutPost(detail)
+    const el=post && getMark(post)
+    if (el) activate(context(el))
+  },true)
 
   // Buttons already translate Enter and Space to clicks. No gesture timers.
   // Reopen the folder list without toggling a saved post.
@@ -149,13 +200,15 @@
     if (!ctx) return
     e.preventDefault()
     e.stopImmediatePropagation()
-    if (busy) return
-    if (!ctx.valid() || document.querySelector(dialog+','+menu)) return
-    const saved=state(el)
-    if (saved===null) return
-    if (saved) launch(ctx)
-    else changeBookmark(ctx,true)
+    activate(ctx)
   },true)
+
+  function activate(ctx) {
+    if (!ctx || busy || !ctx.valid() || document.querySelector(dialog+','+menu)) return
+    const saved=state(ctx.mark())
+    if (saved===true) launch(ctx)
+    else if (saved===false) changeBookmark(ctx,true)
+  }
 
   async function until(ctx,read) {
     for (let i=0; i<100 && ctx.valid() && !ctx.cancelled; i++) {
@@ -229,7 +282,7 @@
       ctx.cancelled = true
     }
     async function open() {
-      const button = one(all(share,ctx.post).filter(visible))
+      const button = one(own(ctx.post,share).filter(visible))
       if (!button || location.href!==ctx.page || document.querySelector(dialog+','+menu)) throw Error()
       button.click()
       const item = await until(ctx,()=>one(all('[role=menuitem]').filter(el=>visible(el) && /^Bookmark to Folder$/i.test(label(el)))))

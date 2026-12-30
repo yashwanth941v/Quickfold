@@ -23,7 +23,8 @@ const assert=(ok,msg)=>{if(!ok)throw Error(msg);$('#log').textContent+='PASS '+m
 const attach=Element.prototype.attachShadow
 let shadow, writes=0, saves=0, fail=false, removed=0, flash=false, routeId=1
 Element.prototype.attachShadow=function(opts){return shadow=attach.call(this,opts)}
-const params=new URLSearchParams(location.search), initial=location.href
+const params=new URLSearchParams(location.search)
+let initial=location.href
 let mode=params.get('data')||'Tests'
 const sets={
  'Demo data':['Ideas','Existing','Sample','Places'],
@@ -47,9 +48,10 @@ window.addEventListener('click',e=>{
 },true)
 const membership=new Set(['Existing']), staleChecks=new Set()
 const mark=$('[aria-label=Bookmark]')
+let detailMode=false
 function saved(on) {
  mark.setAttribute('aria-pressed',String(on))
- mark.setAttribute('aria-label',on?'Remove bookmark':'Bookmark')
+ mark.ariaLabel=detailMode?(on?'1,234 Bookmarks. Bookmarked':'1233 Bookmarks. Bookmark'):(on?'Remove bookmark':'Bookmark')
  mark.textContent=on?'♥':'♡'
 }
 mark.onclick=()=>{
@@ -98,7 +100,7 @@ let change
 window.chrome=window.chrome||{}
 chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
 </script>
-<script src="extension/quickfold.js?v=21"></script>
+<script src="extension/quickfold.js?v=22"></script>
 <script>
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
@@ -395,7 +397,104 @@ async function run(){
  staleChecks.add('Existing')
  await start()
  assert(folder('Existing').ariaPressed==='mixed' && folder('Sample').ariaPressed==='true' && writes===priorWrites+2,'stale check cannot return after a negative read or affect other folders')
+ escape()
+ await delay(70)
+ await shortcuts()
  document.title='PASS Quickfold'
+}
+async function shortcuts(){
+ const main=document.createElement('main')
+ main.dataset.testid='primaryColumn'
+ document.body.prepend(main)
+ const post=mark.closest('article')
+ main.append(post)
+ const place=(el,y)=>el.style.cssText='position:fixed;left:10px;width:280px;margin:0;top:'+y+'px;height:100px'
+ place(post,130)
+ const sibling=(id,y)=>{
+   const el=post.cloneNode(true)
+   el.querySelector('a').href='/reply/status/'+id
+   place(el,y)
+   main.prepend(el)
+   return el
+ }
+ const clipped=sibling(2,-50), lower=sibling(3,250)
+ const header=document.createElement('header')
+ header.style.cssText='position:fixed;inset:0 0 auto;height:44px;z-index:2'
+ main.append(header)
+ const pressB=(el=document.body,opts={})=>el.dispatchEvent(new KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true,composed:true,...opts}))
+ const closePicker=async()=>{key(shadow.activeElement,'Escape');await delay(70)}
+ const baseline=saves, prior=removed
+ route('/home')
+ initial=location.href
+ saved(false)
+ const editor=document.createElement('div')
+ editor.contentEditable='true'
+ main.append(editor)
+ assert(pressB(editor) && pressB(document.body,{metaKey:true}) && pressB(document.body,{shiftKey:true}),'leave editors and modified B alone')
+ key(document.body,'g')
+ assert(pressB(),'preserve G then B')
+ const menu=document.createElement('div')
+ menu.setAttribute('role','menu')
+ main.append(menu)
+ assert(pressB(),'leave open X menus alone')
+ menu.remove()
+ place(clipped,15)
+ pressB()
+ await delay(230)
+ assert(saves===baseline+1 && shadow.host.isConnected,'Home skips covered post and chooses highest fully visible row in visual order')
+ await closePicker()
+ place(clipped,-60)
+ pressB()
+ await delay(180)
+ assert(shadow.host.isConnected && removed===prior,'Home skips cropped post and edits saved post')
+ pressB(shadow.activeElement)
+ assert(shadow.querySelector('output').textContent==='No match','picker keeps B for typing')
+ await closePicker()
+ place(post,innerHeight-45)
+ place(lower,innerHeight+80)
+ assert(!pressB(),'no full post consumes shortcut without native fallback')
+ await delay(80)
+ assert(!shadow.host.isConnected && removed===prior && saves===baseline+1,'no clipped target is saved')
+ route('/demo/status/1?source=test')
+ initial=location.href
+ place(post,210)
+ place(lower,60)
+ post.insertAdjacentHTML('afterbegin','<div role="link"><a href="/quote/status/42"><time>Quote</time></a></div>')
+ const link=post.querySelector(':scope > a')
+ link.innerHTML='<time>Main</time>'
+ detailMode=true
+ saved(true)
+ pressB()
+ await delay(210)
+ assert(shadow.host.isConnected && removed===prior,'detail B edits counted main post above replies and ignores quote')
+ await closePicker()
+ mark.click()
+ await delay(180)
+ assert(shadow.host.isConnected && removed===prior,'detail click opens saved picker')
+ await closePicker()
+ link.remove()
+ saved(false)
+ pressB(document.body,{repeat:true})
+ await delay(80)
+ assert(saves===baseline+1,'repeat cannot save')
+ pressB()
+ await delay(230)
+ assert(shadow.host.isConnected && saves===baseline+2 && removed===prior,'detail B saves with no permalink and count label')
+ const oldWrites=writes
+ shadow.querySelector('section button').click()
+ await delay(570)
+ assert(writes===oldWrites+1 && location.href===initial,'detail folder assignment restores detail route')
+ saved(true)
+ mark.ariaPressed='false'
+ pressB()
+ await delay(80)
+ assert(removed===prior && !shadow.host.isConnected,'conflicting detail state cannot unsave')
+ post.remove()
+ assert(!pressB(),'no reply fallback when main post is missing')
+ route('/explore')
+ assert(pressB(),'leave other routes alone')
+ route(initial)
+ assert(removed===prior && saves===baseline+2,'no extra bookmark actions')
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
 </script>
