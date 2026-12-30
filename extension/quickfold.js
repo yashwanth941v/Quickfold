@@ -51,7 +51,11 @@
     button.qf-mark:is(:hover,.qf-saved),button.qf-mark:is(:hover,.qf-saved) * {
       color:var(--qf-accent)!important
     }
-    button.qf-mark:hover div:has(+ svg){background-color:color-mix(in srgb,var(--qf-accent) 12%,transparent)!important}
+    button.qf-mark:hover {
+      background-color:color-mix(in srgb,var(--qf-accent) 21%,transparent)!important;
+      border-radius:999px!important
+    }
+    button.qf-mark:hover div:has(+ svg){background-color:transparent!important}
     .qf-panel {pointer-events:auto!important}
     .qf-shield{position:fixed;inset:0;z-index:2147483647;background:transparent;pointer-events:auto}
     .qf-shield::before{content:"";position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h);cursor:pointer}
@@ -203,10 +207,31 @@
     // The media sidebar is itself a dialog. Only exempt the containing
     // viewer for this exact post, never a composer or a second modal.
     const viewer=mediaId()===id ? post.closest(dialog) : null
-    const dialogs=()=>all(dialog).filter(box=>box!==viewer)
-    return {post,id,page,route,viewer,dialogs,blocked:()=>dialogs().length || document.querySelector(menu),rect:el.getBoundingClientRect(),mark:()=>getMark(post),
-      valid:()=>post.isConnected && user===account() && (!viewer || viewer.contains(post)) && identity(post,detail)===id && !document.hidden &&
-        (location.href===page || location.pathname===route)}
+    const ctx={post,id,page,route,viewer,detail,rect:el.getBoundingClientRect(),
+      dialogs:()=>all(dialog).filter(box=>box!==ctx.viewer),
+      blocked:()=>ctx.dialogs().length || document.querySelector(menu),
+      mark:()=>getMark(ctx.post),
+      valid:()=>!document.hidden && user===account() &&
+        (location.href===page || location.pathname===route) &&
+        (ctx.inFolder || (ctx.post.isConnected && (!ctx.viewer || ctx.viewer.contains(ctx.post)) && identity(ctx.post,detail)===id))
+    }
+    // X can replace the entire viewer while the native folder sheet is open.
+    // Resume only on the original page with one matching, saved post.
+    ctx.restore=()=>{
+      if (location.href!==page || document.querySelector(menu)) return false
+      const root=viewer ? one(all(dialog)) : document
+      if (!root || (!viewer && document.querySelector(dialog))) return false
+      const matches=article=>visible(article) && identity(article,detail)===id && state(getMark(article))===true
+      const next=root.contains(ctx.post) && matches(ctx.post) ? ctx.post :
+        one(all('article',root).filter(article=>!article.parentElement.closest('article,aside') && matches(article)))
+      if (!next) return false
+      ctx.post=next
+      if (viewer) ctx.viewer=root
+      ctx.rect=ctx.mark().getBoundingClientRect()
+      ctx.inFolder=false
+      return true
+    }
+    return ctx
   }
 
   function fullyVisible(post,rect) {
@@ -354,7 +379,10 @@
       const item = await until(ctx,()=>one(all('[role=menuitem]').filter(el=>visible(el) && /^Bookmark to Folder$/i.test(label(el)))))
       if (!ctx.valid() || ctx.cancelled) throw Error()
       ctx.menuStyle=measureMenu(item)
+      if (state(ctx.mark())!==true) throw Error()
+      ctx.inFolder=true
       item.click()
+      ctx.closed=null
       owned = await until(ctx,()=>one(ctx.dialogs().filter(box=>location.pathname===ctx.route && visible(box) &&
         /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box)) &&
         (rows(box).length || /Create a new Bookmark Folder/i.test(label(box))))))
@@ -368,7 +396,11 @@
     function closeOwned() {
       if (location.pathname!==ctx.route || !ctx.valid()) return
       const box = owned?.isConnected ? owned : one(ctx.dialogs().filter(el=>/Add to Folder/i.test(label(el))))
-      box?.querySelector('button[aria-label="Close"]')?.click()
+      if (!box || box===ctx.closed) return
+      const close=one(all(':is(button,[role=button]):is([aria-label="Close" i],[data-testid="app-bar-close"])',box).filter(visible))
+      if (!close) return
+      ctx.closed=box
+      close.click()
     }
     // Closing the native dialog releases its overlay, focus trap and scroll lock.
     async function snapshot(box) {
@@ -380,7 +412,7 @@
         return {name,pressed,uncertain,checked:!uncertain && pressed==='true'}
       })
       closeOwned()
-      await until(ctx,()=>location.href===ctx.page && !ctx.blocked())
+      await until(ctx,ctx.restore)
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
       mask.remove('qf-mask')
       return folders
@@ -486,7 +518,8 @@
       let current=box
       async function toggle(key,on) {
         const target=find(current,key)
-        if (!ctx.valid() || ctx.cancelled || state(ctx.mark())!==true ||
+        if (!ctx.valid() || ctx.cancelled || !ctx.inFolder ||
+            (ctx.post.isConnected && (identity(ctx.post,ctx.detail)!==ctx.id || state(ctx.mark())!==true)) ||
             location.pathname!==ctx.route || one(ctx.dialogs())!==current ||
             target?.getAttribute('aria-pressed')!==String(!on)) throw Error()
         sent=true
@@ -494,11 +527,11 @@
         await wait(380)
         if (!ctx.valid() || ctx.cancelled) throw Error()
         if (!visible(current)) {
-          await until(ctx,()=>location.href===ctx.page && !ctx.blocked())
+          await until(ctx,ctx.restore)
           current=await open()
         }
         await until(ctx,()=>location.pathname===ctx.route && visible(current) &&
-          state(ctx.mark())===true && find(current,key)?.getAttribute('aria-pressed')===String(on))
+          one(ctx.dialogs())===current && find(current,key)?.getAttribute('aria-pressed')===String(on))
         const confirmed=freshSaves.get(ctx.id)
         if (on) confirmed?.add(key)
         else confirmed?.delete(key)
@@ -691,6 +724,10 @@
           try {
             const folders=await update(choice)
             if (folders && !ctx.cancelled && ctx.valid()) {
+              if (!panel.isConnected) {
+                (ctx.viewer || document.body).append(panel)
+                panel.showPopover()
+              }
               query=''
               panel.removeAttribute('aria-busy')
               updating=false

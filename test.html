@@ -58,6 +58,7 @@ mark.onclick=()=>{
  if(mark.ariaPressed==='true'){removed++;membership.clear();saved(false)}
  else{saves++;saved(true)}
 }
+let replaceViewer=false
 const route=path=>history.replaceState(null,'',path)
 $('[aria-label=Share]').onclick=()=>{
  const m=document.createElement('div')
@@ -69,6 +70,8 @@ $('[aria-label=Share]').onclick=()=>{
  if(getComputedStyle(m).opacity!=='0') flash=true
  m.onclick=()=>{
   m.remove()
+  const viewer=replaceViewer && mark.closest('[role=dialog]')
+  if (viewer) viewer.remove()
   route('/i/bookmarks/add/'+routeId)
   const d=document.createElement('div')
   d.setAttribute('role','dialog')
@@ -80,7 +83,18 @@ $('[aria-label=Share]').onclick=()=>{
   portal.append(d)
   if (portal.querySelector('[role=alert]') && getComputedStyle(portal).opacity==='0') flash=true
   if(getComputedStyle(d).opacity!=='0') flash=true
-  const close=()=>{d.remove();dim.remove();route(initial);$('[aria-label=Share]').focus()}
+  const close=()=>{
+    d.remove()
+    dim.remove()
+    route(initial)
+    if (viewer) setTimeout(()=>{
+      const replacement=viewer.cloneNode(false)
+      replacement.append(mark.closest('article'))
+      $('#layers').append(replacement)
+    },50)
+    $('[aria-label=Share]')?.focus()
+  }
+  if (viewer) d.querySelector('[aria-label]').outerHTML='<div role="button" aria-label="Close">×</div>'
   d.querySelector('[aria-label]').onclick=close
   if (mode==='Late') setTimeout(()=>d.firstChild.insertAdjacentHTML('beforeend','<button aria-pressed="false">Delayed</button>'),900)
   for(const name of (mode==='Late'?[]:sets[mode]||sets['Demo data'])){
@@ -558,6 +572,23 @@ async function shortcuts(){
  saved(true)
  await delay(90)
  assert(!mark.matches('.qf-saved'),'external save keeps native color')
+ replaceViewer=true
+ membership.clear()
+ saved(false)
+ const total=saves, count=writes
+ mark.click()
+ await delay(330)
+ assert(saves===total+1 && shadow.host.isConnected && !$('.dim') && !viewer.isConnected,'new save survives media viewer replacement')
+ shadow.querySelector('section button').click()
+ await delay(800)
+ assert(writes===count+1 && membership.size===1 && location.href===initial && !$('.dim'),'folder assignment survives viewer replacement')
+ mark.click()
+ await delay(320)
+ assert(shadow.host.isConnected && shadow.querySelector('section button').ariaPressed==='true' && removed===prior,'saved media reopens with verified folder')
+ shadow.querySelectorAll('section button')[1].dispatchEvent(new MouseEvent('click',{altKey:true}))
+ await delay(800)
+ assert(shadow.host.matches(':popover-open') && membership.size===2 && writes===count+2,'Option selection stays open after viewer replacement')
+ await closePicker()
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
 </script>
