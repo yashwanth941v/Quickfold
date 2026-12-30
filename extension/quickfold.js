@@ -207,18 +207,36 @@
     // The media sidebar is itself a dialog. Only exempt the containing
     // viewer for this exact post, never a composer or a second modal.
     const viewer=mediaId()===id ? post.closest(dialog) : null
+    const mediaPath=location.pathname
+    const entry=viewer && window.navigation?.currentEntry
+    const parent=entry && window.navigation.entries().find(item=>
+      item.sameDocument && item.index===entry.index-1)
+    const atParent=()=>viewer && (statusId(location.pathname)===id ||
+      (parent && window.navigation.currentEntry.key===parent.key && location.href===parent.url))
     const ctx={post,id,page,route,viewer,detail,rect:el.getBoundingClientRect(),
       dialogs:()=>all(dialog).filter(box=>box!==ctx.viewer),
       blocked:()=>ctx.dialogs().length || document.querySelector(menu),
       mark:()=>getMark(ctx.post),
       valid:()=>!document.hidden && user===account() &&
-        (location.href===page || location.pathname===route) &&
+        (location.href===page || location.pathname===route || (ctx.returning && atParent())) &&
         (ctx.inFolder || (ctx.post.isConnected && (!ctx.viewer || ctx.viewer.contains(ctx.post)) && identity(ctx.post,detail)===id))
     }
     // X can replace the entire viewer while the native folder sheet is open.
     // Resume only on the original page with one matching, saved post.
     ctx.restore=()=>{
-      if (location.href!==page || document.querySelector(menu)) return false
+      if (document.querySelector(menu)) return false
+      // A sheet opened from a photo can replace the viewer's history entry.
+      // Follow only the original media link, never a background bookmark.
+      if (location.href!==page) {
+        if (!ctx.returning || !atParent() || ctx.reopened || document.querySelector(dialog)) return false
+        const link=one(all('article a[href*="/status/"]').filter(a=>
+          visible(a) && a.origin===location.origin && a.pathname===mediaPath &&
+          !a.target && !a.hasAttribute('download') && identity(a.closest('article'),null)===id))
+        if (!link) return false
+        ctx.reopened=true
+        link.click()
+        return false
+      }
       const root=viewer ? one(all(dialog)) : document
       if (!root || (!viewer && document.querySelector(dialog))) return false
       const matches=article=>visible(article) && identity(article,detail)===id && state(getMark(article))===true
@@ -228,6 +246,7 @@
       ctx.post=next
       if (viewer) ctx.viewer=root
       ctx.rect=ctx.mark().getBoundingClientRect()
+      ctx.returning=false
       ctx.inFolder=false
       return true
     }
@@ -286,7 +305,9 @@
     const el=e.target.closest?.(bookmark)
     if (!el || (el===forwarding && !e.isTrusted)) return
     const ctx=context(el)
-    if (!ctx) return
+    // A changing viewer can briefly have two matching controls. Never let
+    // that turn an edit click into X's native unsave.
+    if (!ctx && !(mediaId() && el.closest(dialog) && state(el)!==false)) return
     e.preventDefault()
     e.stopImmediatePropagation()
     activate(ctx)
@@ -380,6 +401,8 @@
       if (!ctx.valid() || ctx.cancelled) throw Error()
       ctx.menuStyle=measureMenu(item)
       if (state(ctx.mark())!==true) throw Error()
+      ctx.reopened=false
+      ctx.sourceKey=ctx.viewer && window.navigation?.currentEntry?.key
       ctx.inFolder=true
       item.click()
       ctx.closed=null
@@ -400,7 +423,13 @@
       const close=one(all(':is(button,[role=button]):is([aria-label="Close" i],[data-testid="app-bar-close"])',box).filter(visible))
       if (!close) return
       ctx.closed=box
-      close.click()
+      ctx.returning=true
+      // Prefer the exact in-document viewer entry if X pushed the folder route.
+      const nav=window.navigation
+      const back=ctx.viewer && nav?.entries().find(entry=>entry.sameDocument &&
+        entry.index===nav.currentEntry.index-1 && entry.key===ctx.sourceKey && entry.url===ctx.page)
+      if (back) history.back()
+      else close.click()
     }
     // Closing the native dialog releases its overlay, focus trap and scroll lock.
     async function snapshot(box) {
@@ -523,7 +552,11 @@
             location.pathname!==ctx.route || one(ctx.dialogs())!==current ||
             target?.getAttribute('aria-pressed')!==String(!on)) throw Error()
         sent=true
+        ctx.returning=true
         target.click()
+        // If X dropped the viewer, start restoring it immediately. Keep the
+        // readback delay so we don't check the folder before the write settles.
+        if (ctx.viewer && !visible(current) && ctx.valid() && !ctx.cancelled) ctx.restore()
         await wait(380)
         if (!ctx.valid() || ctx.cancelled) throw Error()
         if (!visible(current)) {
@@ -543,10 +576,12 @@
         await toggle(key,false)
         if (!selected(find(current,name))) throw Error()
       }
-      const folders=additive ? await snapshot(current) : null
+      // Ordinary selections close the picker too. Finish restoring the viewer
+      // before releasing the shield even when no more rows will be drawn.
+      const folders=additive || ctx.viewer ? await snapshot(current) : null
       sent=false
       choosing=true
-      return folders
+      return additive ? folders : null
     }
   }
   // Measure layout before X unmounts Share. offsetWidth/Height ignore its opening transform.

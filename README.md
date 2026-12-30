@@ -2,6 +2,8 @@
 
 Click the bookmark on a timeline, a post detail page, or in the media viewer sidebar to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. Only X shows bookmark notifications.
 
+In the media viewer, uncheck a folder to keep the post in All Bookmarks, or uncheck All Bookmarks to remove it everywhere. If X closes the viewer while loading folders, Quickfold looks for the exact media link to reopen it. If it cannot verify the same post, it stops.
+
 The bookmark turns violet on hover. New Quickfold saves stay violet across tabs and reloads in the same browser profile while X shows the post as bookmarked. Earlier bookmarks keep X’s color. If the X profile link is unavailable, color history stays in the tab.
 
 - Press **B** to do the same for the main post in the media viewer or on a detail page or the topmost fully visible post on Home. Posts clipped by the viewport or covered by the Home tabs are skipped. If none fit, B does nothing. Typing in an editor or the picker and X’s **G then B** shortcut still work.

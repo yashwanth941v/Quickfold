@@ -58,7 +58,7 @@ mark.onclick=()=>{
  if(mark.ariaPressed==='true'){removed++;membership.clear();saved(false)}
  else{saves++;saved(true)}
 }
-let replaceViewer=false
+let replaceViewer=false, exitViewer=false
 const route=path=>history.replaceState(null,'',path)
 $('[aria-label=Share]').onclick=()=>{
  const m=document.createElement('div')
@@ -86,6 +86,10 @@ $('[aria-label=Share]').onclick=()=>{
   const close=()=>{
     d.remove()
     dim.remove()
+    if (viewer && exitViewer) {
+      route('/demo/status/'+routeId)
+      return
+    }
     route(initial)
     if (viewer) setTimeout(()=>{
       const replacement=viewer.cloneNode(false)
@@ -589,6 +593,49 @@ async function shortcuts(){
  await delay(800)
  assert(shadow.host.matches(':popover-open') && membership.size===2 && writes===count+2,'Option selection stays open after viewer replacement')
  await closePicker()
+
+ // X can dismiss the viewer completely, leaving the post behind it.
+ exitViewer=true
+ let opens=0
+ const media=document.createElement('a')
+ media.href=initial
+ media.textContent='Photo'
+ media.onclick=e=>{
+   e.preventDefault()
+   opens++
+   route(initial)
+   const next=viewer.cloneNode(false)
+   next.append(post)
+   $('#layers').append(next)
+ }
+ background.append(media)
+ const previousWrites=writes
+ mark.click()
+ await delay(320)
+ assert(shadow.host.matches(':popover-open') && location.href===initial && opens===1,'return to exact media after X exits to detail')
+ shadow.querySelector('section button').click()
+ await delay(950)
+ assert(membership.size===1 && writes===previousWrites+1 && removed===prior && mark.isConnected && location.href===initial,'uncheck one folder and stay in viewer with bookmark intact')
+ pressB()
+ await delay(350)
+ assert(shadow.host.matches(':popover-open') && shadow.querySelector('section button').ariaPressed==='false','reopen after folder removal')
+ shadow.querySelector('header button').click()
+ await delay(400)
+ assert(removed===prior+1 && mark.ariaPressed==='false' && mark.isConnected && location.href===initial,'uncheck All Bookmarks once without closing viewer')
+ saved(true)
+ const duplicate=mark.cloneNode(true)
+ mark.after(duplicate)
+ mark.click()
+ await delay(60)
+ assert(removed===prior+1 && !shadow.host.isConnected,'ambiguous media edit cannot fall through to native unsave')
+ duplicate.remove()
+ const opened=opens
+ media.href='/demo/status/4/photo/2'
+ mark.click()
+ await delay(200)
+ key(document.body,'Escape')
+ await delay(120)
+ assert(opens===opened && removed===prior+1 && writes===previousWrites+1,'never substitute a different photo or write to the background post')
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
 </script>
