@@ -98,7 +98,12 @@ $('[aria-label=Share]').onclick=()=>{
 }
 let change
 window.chrome=window.chrome||{}
-chrome.storage={local:{get:async()=>({views:true})},onChanged:{addListener:fn=>change=fn}}
+const colors={}
+chrome.storage={local:{
+ get:async key=>typeof key==='string'?{[key]:colors[key]}:{views:true},
+ set:async data=>Object.assign(colors,data),
+ remove:async key=>delete colors[key]
+},onChanged:{addListener:fn=>change=fn}}
 </script>
 <script src="extension/quickfold.js?v=22"></script>
 <script>
@@ -503,6 +508,10 @@ async function shortcuts(){
  routeId=4
  membership.clear()
  staleChecks.clear()
+ const profile=document.createElement('a')
+ profile.dataset.testid='AppTabBar_Profile_Link'
+ profile.href='/sampleAccount'
+ document.body.append(profile)
  const viewer=document.createElement('div')
  viewer.role='dialog'
  viewer.setAttribute('aria-modal','true')
@@ -522,6 +531,8 @@ async function shortcuts(){
  await delay(250)
  assert(saves===baseline+3 && shadow.host.isConnected,'media sidebar click saves and opens picker')
  assert(getComputedStyle(mark).color==='rgb(183, 154, 255)','confirmed Quickfold save uses violet')
+ const [marker]=Object.keys(colors)
+ assert(Object.keys(colors).length===1 && /^violet\.[A-Za-z0-9+/]{43}=$/.test(marker) && colors[marker]===true,'only a hashed color marker is stored')
  const before=writes
  shadow.querySelector('section button').click()
  await delay(650)
@@ -530,8 +541,19 @@ async function shortcuts(){
  await delay(220)
  assert(shadow.host.isConnected && saves===baseline+3 && removed===prior,'media B edits without touching background or unsaving')
  await closePicker()
+ profile.href='/otherAccount'
+ await delay(100)
+ assert(!mark.matches('.qf-saved'),'different account keeps native color')
+ profile.href='/sampleAccount'
+ await delay(100)
+ assert(mark.matches('.qf-saved'),'returning account restores violet')
+ change({[marker]:{oldValue:true}},'local')
+ assert(!mark.matches('.qf-saved'),'another tab removes violet')
+ change({[marker]:{newValue:true}},'local')
+ assert(mark.matches('.qf-saved'),'another tab restores violet')
  saved(false)
  await delay(90)
+ assert(!Object.keys(colors).length,'unsaving clears stored color')
  assert(!mark.matches('.qf-saved'),'unsaved icon loses accent')
  saved(true)
  await delay(90)

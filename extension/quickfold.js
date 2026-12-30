@@ -10,7 +10,7 @@
   const dark = () => Number(getComputedStyle(document.body).backgroundColor.match(/\d+/)?.[0]) < 125
   const statusId = path => path.match(/^\/(?:[\w]+|i\/web)\/status\/(\d+)\/?$/)?.[1]
   const mediaId = () => statusId(location.pathname.match(/^(.*)\/(?:photo|video)\/\d+\/?$/)?.[1] || '')
-  const attributed=new Set()
+  const attributed=new Map()
   const previous=new WeakMap()
   const own = (post,selector) => all(selector,post).filter(el=>el.closest('article')===post)
   const getMark = post => one(own(post,bookmark).filter(visible))
@@ -71,6 +71,36 @@
 
   let views = false
   const storage = globalThis.chrome?.storage
+  // Keep color attribution separate from folder state. One key per save
+  // lets tabs update different posts without overwriting each other's history.
+  const account=()=>document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
+    ?.pathname.match(/^\/(\w+)\/?$/)?.[1].toLowerCase() || ''
+  let owner=''
+  async function colorKey(user,id) {
+    const data=new TextEncoder().encode(user+':'+id)
+    const digest=await crypto.subtle.digest('SHA-256',data)
+    return 'violet.'+btoa(String.fromCharCode(...new Uint8Array(digest)))
+  }
+  async function colorRecord(id,value) {
+    const entry={value:value===true}
+    attributed.set(id,entry)
+    if (!owner || !storage) return
+    try {
+      const key=await colorKey(owner,id)
+      if (attributed.get(id)!==entry) return
+      entry.key=key
+      if (value===true) await storage.local.set({[key]:true})
+      else if (value===false) await storage.local.remove(key)
+      else {
+        const result=await storage.local.get(key)
+        if (attributed.get(id)!==entry) return
+        entry.value=result[key]===true
+        if (entry.value) scan()
+      }
+    } catch {
+      // A storage failure must never block a bookmark or cause a retry.
+    }
+  }
   function setViews(value) {
     views = value === true
     document.documentElement.classList.toggle('qf-views',views)
@@ -78,7 +108,15 @@
   }
   storage?.local.get({views:false}).then(data => setViews(data.views))
   storage?.onChanged.addListener((changes,area) => {
-    if (area === 'local' && changes.views) setViews(changes.views.newValue)
+    if (area!=='local') return
+    if (changes.views) setViews(changes.views.newValue)
+    let changed=false
+    for (const [id,entry] of attributed) {
+      if (!entry.key || !changes[entry.key]) continue
+      attributed.set(id,{key:entry.key,value:changes[entry.key].newValue===true})
+      changed=true
+    }
+    if (changed) scan()
   })
 
   function meter(post) {
@@ -116,15 +154,21 @@
   }
 
   function scan() {
+    const user=account()
+    if (owner!==user) {
+      attributed.clear()
+      owner=user
+    }
     const accent=dark()?'#b79aff':'#7c3aed'
     for (const el of all('article ' + bookmark)) {
       const post = el.closest('article')
       const id=post && identity(post), saved=state(el)
       const last=previous.get(el)
-      if (last?.id===id && last?.saved && saved===false) attributed.delete(id)
-      previous.set(el,{id,saved})
+      if (id && saved===true && !attributed.has(id)) colorRecord(id)
+      if (id && last?.owner===owner && last.id===id && last.saved && saved===false && attributed.get(id)?.value) colorRecord(id,false)
+      previous.set(el,{id,saved,owner})
       el.classList.toggle('qf-mark',!!id && saved!==null)
-      el.classList.toggle('qf-saved',saved===true && attributed.has(id))
+      el.classList.toggle('qf-saved',saved===true && attributed.get(id)?.value===true)
       if (!id) continue
       if (el.style.getPropertyValue('--qf-accent')!==accent) el.style.setProperty('--qf-accent',accent)
       // Keep the edit hint accessible without adding a second hover tooltip.
@@ -137,7 +181,7 @@
   new MutationObserver(() => {
     if (!pending) requestAnimationFrame(() => { pending = false; scan() })
     pending = true
-  }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','aria-pressed','data-testid']})
+  }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['href','aria-label','aria-pressed','data-testid']})
   scan()
 
   function place(el, rect) {
@@ -154,13 +198,14 @@
     const detail=mediaId() || statusId(location.pathname), page=location.href
     const id=identity(post,detail)
     if (!id) return
+    const user=account()
     const route = '/i/bookmarks/add/' + id
     // The media sidebar is itself a dialog. Only exempt the containing
     // viewer for this exact post, never a composer or a second modal.
     const viewer=mediaId()===id ? post.closest(dialog) : null
     const dialogs=()=>all(dialog).filter(box=>box!==viewer)
     return {post,id,page,route,viewer,dialogs,blocked:()=>dialogs().length || document.querySelector(menu),rect:el.getBoundingClientRect(),mark:()=>getMark(post),
-      valid:()=>post.isConnected && (!viewer || viewer.contains(post)) && identity(post,detail)===id && !document.hidden &&
+      valid:()=>post.isConnected && user===account() && (!viewer || viewer.contains(post)) && identity(post,detail)===id && !document.hidden &&
         (location.href===page || location.pathname===route)}
   }
 
@@ -261,8 +306,7 @@
       await until(ctx,()=>state(ctx.mark())===save)
       if (!save) await wait(180)
       if (!ctx.valid() || state(ctx.mark())!==save) throw Error()
-      if (save) attributed.add(ctx.id)
-      else attributed.delete(ctx.id)
+      colorRecord(ctx.id,save)
       scan()
       if (save) openAfter=!ctx.skipPicker
       else freshSaves.delete(ctx.id)

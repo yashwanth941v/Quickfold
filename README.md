@@ -2,7 +2,7 @@
 
 Click the bookmark on a timeline, a post detail page, or in the media viewer sidebar to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. Only X shows bookmark notifications.
 
-The bookmark turns violet on hover. It stays violet when X shows a successful Quickfold save in this tab. Other saved bookmarks keep X’s color. Reloading the page clears the color history.
+The bookmark turns violet on hover. New Quickfold saves stay violet across tabs and reloads in the same browser profile while X shows the post as bookmarked. Earlier bookmarks keep X’s color. If the X profile link is unavailable, color history stays in the tab.
 
 - Press **B** to do the same for the main post in the media viewer or on a detail page or the topmost fully visible post on Home. Posts clipped by the viewport or covered by the Home tabs are skipped. If none fit, B does nothing. Typing in an editor or the picker and X’s **G then B** shortcut still work.
 - Choose a folder to move the post there. Quickfold checks the new selection before clearing previously checked folders.
@@ -26,7 +26,7 @@ In a Chromium extensions manager enable developer mode and load the unpacked `ex
 
 ## Scope
 
-Uses the English X timeline and post detail pages, native bookmark control, and Share → Bookmark to Folder. No direct network requests or credentials. Only the views preference is stored on disk. The tab temporarily tracks fresh bookmark IDs and folder names confirmed since each save in memory. Reloading clears this protection, and existing bookmarks rely on X’s displayed state. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
+Uses the English X timeline and post detail pages, native bookmark control, and Share → Bookmark to Folder. No direct network requests or credentials. Quickfold stores the views preference and one local marker per Quickfold save, keyed by a hash of the X handle and post ID. It removes the marker when it observes an unsave. Changing handles or browser profiles starts a separate color history. No post text or folder names are written to disk. The tab temporarily tracks fresh bookmark IDs and folder names confirmed since each save in memory. Reloading clears this protection, and existing bookmarks rely on X’s displayed state. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
 
 ## Browser tests
 
