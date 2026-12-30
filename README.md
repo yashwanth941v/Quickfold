@@ -1,8 +1,10 @@
 # Quickfold for X
 
-Click the bookmark on a timeline or post detail page to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. Only X shows bookmark notifications.
+Click the bookmark on a timeline, a post detail page, or in the media viewer sidebar to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. Only X shows bookmark notifications.
 
-- Press **B** to do the same for the main post on a detail page or the topmost fully visible post on Home. Posts clipped by the viewport or covered by the Home tabs are skipped. If none fit, B does nothing. Typing in an editor or the picker and X’s **G then B** shortcut still work.
+The bookmark turns violet on hover. It stays violet when X shows a successful Quickfold save in this tab. Other saved bookmarks keep X’s color. Reloading the page clears the color history.
+
+- Press **B** to do the same for the main post in the media viewer or on a detail page or the topmost fully visible post on Home. Posts clipped by the viewport or covered by the Home tabs are skipped. If none fit, B does nothing. Typing in an editor or the picker and X’s **G then B** shortcut still work.
 - Choose a folder to move the post there. Quickfold checks the new selection before clearing previously checked folders.
 - Option-click (Alt-click) or Option-Return to toggle a folder without closing the picker or changing the others.
 - Click a checked folder to leave just that folder. Uncheck **All Bookmarks** to unsave everywhere. This also works with Option-click or Option-Return and always closes the picker.
@@ -30,7 +32,7 @@ Uses the English X timeline and post detail pages, native bookmark control, and 
 
 Run `python3 -m http.server 8372 --bind 127.0.0.1` from the repository root. Keep the tab in front until the title says PASS.
 
-- [Synthetic interaction suite](http://127.0.0.1:8372/test.html) covers Home and detail shortcuts, save, dismissal, folder assignment and unassignment, removal, stale actions, rapid input, delayed folders and failures. The bottom controls switch between fixtures.
+- [Synthetic interaction suite](http://127.0.0.1:8372/test.html) covers Home, detail and media viewer shortcuts, save, dismissal, folder assignment and unassignment, removal, stale actions, rapid input, delayed folders and failures. The bottom controls switch between fixtures.
 - [Layout checks](http://127.0.0.1:8372/matrix.html) compare three widths in light and dark modes with demo and worst-case labels.
 
 Use only synthetic posts for write tests. On live X check the edit hint and settings without changing bookmarks.

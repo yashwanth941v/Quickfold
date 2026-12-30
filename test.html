@@ -495,6 +495,47 @@ async function shortcuts(){
  assert(pressB(),'leave other routes alone')
  route(initial)
  assert(removed===prior && saves===baseline+2,'no extra bookmark actions')
+
+ // The same post can exist behind the media viewer.
+ route('/demo/status/4/photo/1')
+ document.body.style.backgroundColor='black'
+ initial=location.href
+ routeId=4
+ membership.clear()
+ staleChecks.clear()
+ const viewer=document.createElement('div')
+ viewer.role='dialog'
+ viewer.setAttribute('aria-modal','true')
+ viewer.append(post)
+ $('#layers').append(viewer)
+ post.insertAdjacentHTML('afterbegin','<a href="/demo/status/4"><time>Main</time></a>')
+ const background=sibling(4,20)
+ const extra=document.createElement('div')
+ extra.role='dialog'
+ document.body.append(extra)
+ saved(false)
+ mark.click()
+ await delay(80)
+ assert(saves===baseline+2,'another dialog still blocks viewer saves')
+ extra.remove()
+ mark.click()
+ await delay(250)
+ assert(saves===baseline+3 && shadow.host.isConnected,'media sidebar click saves and opens picker')
+ assert(getComputedStyle(mark).color==='rgb(183, 154, 255)','confirmed Quickfold save uses violet')
+ const before=writes
+ shadow.querySelector('section button').click()
+ await delay(650)
+ assert(writes>before && viewer.isConnected && location.href===initial,'folder write returns to viewer')
+ pressB()
+ await delay(220)
+ assert(shadow.host.isConnected && saves===baseline+3 && removed===prior,'media B edits without touching background or unsaving')
+ await closePicker()
+ saved(false)
+ await delay(90)
+ assert(!mark.matches('.qf-saved'),'unsaved icon loses accent')
+ saved(true)
+ await delay(90)
+ assert(!mark.matches('.qf-saved'),'external save keeps native color')
 }
 run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
 </script>

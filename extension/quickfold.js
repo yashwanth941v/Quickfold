@@ -9,10 +9,13 @@
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   const dark = () => Number(getComputedStyle(document.body).backgroundColor.match(/\d+/)?.[0]) < 125
   const statusId = path => path.match(/^\/(?:[\w]+|i\/web)\/status\/(\d+)\/?$/)?.[1]
+  const mediaId = () => statusId(location.pathname.match(/^(.*)\/(?:photo|video)\/\d+\/?$/)?.[1] || '')
+  const attributed=new Set()
+  const previous=new WeakMap()
   const own = (post,selector) => all(selector,post).filter(el=>el.closest('article')===post)
   const getMark = post => one(own(post,bookmark).filter(visible))
   const counted = /^[\d,.]+[kmb]?\s+bookmarks?\.\s+/i
-  function identity(post,detail=statusId(location.pathname)) {
+  function identity(post,detail=mediaId() || statusId(location.pathname)) {
     // A quote can precede the main timestamp on detail pages.
     const links=own(post,'a[href*="/status/"]').filter(a=>statusId(a.pathname) &&
       !a.parentElement.closest('[role=link],[data-testid=tweetText]'))
@@ -39,18 +42,22 @@
     /* The backdrop can be a sibling inside a portal outside #layers.
        Hide the dialog branch only, stopping before the feed or alerts. */
     html.qf-mask :is(div,section):has([role=dialog]):not(:has(article,main,[role=alert],[data-testid=toast])),
-    html.qf-mask #layers > div:has([role=menu],[data-testid=Dropdown]):not(:has([role=alert],[data-testid=toast])),
-    html.qf-mask :is([role=menu],[role=dialog],[data-testid=Dropdown]),
-    html.qf-mask [data-testid=mask],
-    html.qf-mask #layers [aria-modal=true]:has([role=dialog]) {
+    html.qf-mask #layers > div:has([role=menu],[data-testid=Dropdown]):not(:has(article,[role=alert],[data-testid=toast])),
+    html.qf-mask :is([role=menu],[role=dialog]:not(:has(article)),[data-testid=Dropdown]),
+    html.qf-mask [data-testid=mask]:not(:has(article)),
+    html.qf-mask #layers [aria-modal=true]:has([role=dialog]):not(:has(article)) {
       opacity:0!important; pointer-events:none!important; transition:none!important
     }
+    button.qf-mark:is(:hover,.qf-saved),button.qf-mark:is(:hover,.qf-saved) * {
+      color:var(--qf-accent)!important
+    }
+    button.qf-mark:hover div:has(+ svg){background-color:color-mix(in srgb,var(--qf-accent) 12%,transparent)!important}
     .qf-panel {pointer-events:auto!important}
     .qf-shield{position:fixed;inset:0;z-index:2147483647;background:transparent;pointer-events:auto}
     .qf-shield::before{content:"";position:absolute;left:var(--x);top:var(--y);width:var(--w);height:var(--h);cursor:pointer}
     html.qf-mask .qf-dimmer{opacity:0!important;transition:none!important;pointer-events:none!important}
     html.qf-mask #layers,html.qf-mask #layers::before,html.qf-mask #layers::after,
-    html.qf-mask #layers > div:has([role=dialog]){background:transparent!important;backdrop-filter:none!important;box-shadow:none!important}
+    html.qf-mask #layers > div:has([role=dialog]):not(:has(article)){background:transparent!important;backdrop-filter:none!important;box-shadow:none!important}
     .qf-panel::backdrop, html.qf-mask dialog::backdrop {background:transparent!important;backdrop-filter:none!important}
     html.qf-views .qf-empty{display:none!important}
     html.qf-views [role=group]:has(.qf-empty){justify-content:space-between!important}
@@ -109,9 +116,17 @@
   }
 
   function scan() {
+    const accent=dark()?'#b79aff':'#7c3aed'
     for (const el of all('article ' + bookmark)) {
       const post = el.closest('article')
-      if (!post || !identity(post)) continue
+      const id=post && identity(post), saved=state(el)
+      const last=previous.get(el)
+      if (last?.id===id && last?.saved && saved===false) attributed.delete(id)
+      previous.set(el,{id,saved})
+      el.classList.toggle('qf-mark',!!id && saved!==null)
+      el.classList.toggle('qf-saved',saved===true && attributed.has(id))
+      if (!id) continue
+      if (el.style.getPropertyValue('--qf-accent')!==accent) el.style.setProperty('--qf-accent',accent)
       // Keep the edit hint accessible without adding a second hover tooltip.
       const hint = state(el) ? 'Edit bookmark folders' : 'Save bookmark'
       if (el.ariaDescription !== hint) el.ariaDescription = hint
@@ -136,12 +151,16 @@
   function context(el) {
     const post = el?.closest('article')
     if (!post || el !== getMark(post)) return
-    const detail=statusId(location.pathname), page=location.href
+    const detail=mediaId() || statusId(location.pathname), page=location.href
     const id=identity(post,detail)
     if (!id) return
     const route = '/i/bookmarks/add/' + id
-    return {post,id,page,route,rect:el.getBoundingClientRect(),mark:()=>getMark(post),
-      valid:()=>post.isConnected && identity(post,detail)===id && !document.hidden &&
+    // The media sidebar is itself a dialog. Only exempt the containing
+    // viewer for this exact post, never a composer or a second modal.
+    const viewer=mediaId()===id ? post.closest(dialog) : null
+    const dialogs=()=>all(dialog).filter(box=>box!==viewer)
+    return {post,id,page,route,viewer,dialogs,blocked:()=>dialogs().length || document.querySelector(menu),rect:el.getBoundingClientRect(),mark:()=>getMark(post),
+      valid:()=>post.isConnected && (!viewer || viewer.contains(post)) && identity(post,detail)===id && !document.hidden &&
         (location.href===page || location.pathname===route)}
   }
 
@@ -154,7 +173,7 @@
   }
 
   function shortcutPost(detail) {
-    const root=document.querySelector('[data-testid=primaryColumn]') || document.querySelector('main')
+    const root=mediaId() ? one(all(dialog)) : document.querySelector('[data-testid=primaryColumn]') || document.querySelector('main')
     if (!root) return
     const posts=all('article',root).filter(post=>!post.parentElement.closest('article,aside') && visible(post))
     if (detail) return one(posts.filter(post=>identity(post,detail)===detail))
@@ -171,8 +190,8 @@
     const key=e.key.toLowerCase()
     const prefix=performance.now()<prefixUntil
     prefixUntil=key==='g'?performance.now()+1000:0
-    if (key!=='b' || prefix || document.hidden || document.querySelector(dialog+','+menu)) return
-    const detail=statusId(location.pathname)
+    if (key!=='b' || prefix || document.hidden || document.querySelector(menu) || (document.querySelector(dialog) && !mediaId())) return
+    const detail=mediaId() || statusId(location.pathname)
     if (!detail && !['/','/home','/home/'].includes(location.pathname)) return
     e.preventDefault()
     e.stopImmediatePropagation()
@@ -204,7 +223,7 @@
   },true)
 
   function activate(ctx) {
-    if (!ctx || busy || !ctx.valid() || document.querySelector(dialog+','+menu)) return
+    if (!ctx || busy || !ctx.valid() || ctx.blocked()) return
     const saved=state(ctx.mark())
     if (saved===true) launch(ctx)
     else if (saved===false) changeBookmark(ctx,true)
@@ -234,7 +253,7 @@
       await Promise.resolve()
       const el=ctx.mark()
       if (!ctx.valid() || location.href!==ctx.page || state(el) !== (!save) ||
-          document.querySelector(dialog+','+menu)) throw Error()
+          ctx.blocked()) throw Error()
       // Arm before the click in case X replaces the timeline row mid-save.
       if (save) freshSaves.set(ctx.id,new Set())
       forwarding=el
@@ -242,6 +261,9 @@
       await until(ctx,()=>state(ctx.mark())===save)
       if (!save) await wait(180)
       if (!ctx.valid() || state(ctx.mark())!==save) throw Error()
+      if (save) attributed.add(ctx.id)
+      else attributed.delete(ctx.id)
+      scan()
       if (save) openAfter=!ctx.skipPicker
       else freshSaves.delete(ctx.id)
     } catch {
@@ -258,7 +280,7 @@
       .filter(el=>visible(el) && label(el) && !el.matches(':disabled,[aria-disabled=true]'))
   }
   async function launch(ctx) {
-    if (!ctx.valid() || document.querySelector(dialog+','+menu)) return
+    if (!ctx.valid() || ctx.blocked()) return
     busy = ctx
     let sent = false, choosing = false, owned, remove = false
     const mask = document.documentElement.classList
@@ -283,13 +305,13 @@
     }
     async function open() {
       const button = one(own(ctx.post,share).filter(visible))
-      if (!button || location.href!==ctx.page || document.querySelector(dialog+','+menu)) throw Error()
+      if (!button || location.href!==ctx.page || ctx.blocked()) throw Error()
       button.click()
       const item = await until(ctx,()=>one(all('[role=menuitem]').filter(el=>visible(el) && /^Bookmark to Folder$/i.test(label(el)))))
       if (!ctx.valid() || ctx.cancelled) throw Error()
       ctx.menuStyle=measureMenu(item)
       item.click()
-      owned = await until(ctx,()=>one(all(dialog).filter(box=>location.pathname===ctx.route && visible(box) &&
+      owned = await until(ctx,()=>one(ctx.dialogs().filter(box=>location.pathname===ctx.route && visible(box) &&
         /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box)) &&
         (rows(box).length || /Create a new Bookmark Folder/i.test(label(box))))))
       // X sends the shell before folder rows. Never paint that intermediate state.
@@ -301,7 +323,7 @@
     }
     function closeOwned() {
       if (location.pathname!==ctx.route || !ctx.valid()) return
-      const box = owned?.isConnected ? owned : one(all(dialog).filter(el=>/Add to Folder/i.test(label(el))))
+      const box = owned?.isConnected ? owned : one(ctx.dialogs().filter(el=>/Add to Folder/i.test(label(el))))
       box?.querySelector('button[aria-label="Close"]')?.click()
     }
     // Closing the native dialog releases its overlay, focus trap and scroll lock.
@@ -314,7 +336,7 @@
         return {name,pressed,uncertain,checked:!uncertain && pressed==='true'}
       })
       closeOwned()
-      await until(ctx,()=>location.href===ctx.page && !document.querySelector(dialog+','+menu))
+      await until(ctx,()=>location.href===ctx.page && !ctx.blocked())
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
       mask.remove('qf-mask')
       return folders
@@ -323,7 +345,7 @@
     const dimmers=new Set()
     function hideBackdrop() {
       if (location.pathname!==ctx.route || !ctx.valid()) return
-      const box=document.querySelector(dialog)
+      const box=one(ctx.dialogs())
       if (!box) return
       for (let node=box;node && node!==document.body;node=node.parentElement) {
         for (const el of node.parentElement.children) {
@@ -392,7 +414,7 @@
     async function update(choice) {
       choosing=false
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
-      if (location.href!==ctx.page || document.querySelector(dialog+','+menu)) throw Error()
+      if (location.href!==ctx.page || ctx.blocked()) throw Error()
       if (choice.remove) return
       mask.add('qf-mask')
       const box=await open()
@@ -421,14 +443,14 @@
       async function toggle(key,on) {
         const target=find(current,key)
         if (!ctx.valid() || ctx.cancelled || state(ctx.mark())!==true ||
-            location.pathname!==ctx.route || one(all(dialog))!==current ||
+            location.pathname!==ctx.route || one(ctx.dialogs())!==current ||
             target?.getAttribute('aria-pressed')!==String(!on)) throw Error()
         sent=true
         target.click()
         await wait(380)
         if (!ctx.valid() || ctx.cancelled) throw Error()
         if (!visible(current)) {
-          await until(ctx,()=>location.href===ctx.page && !document.querySelector(dialog))
+          await until(ctx,()=>location.href===ctx.page && !ctx.blocked())
           current=await open()
         }
         await until(ctx,()=>location.pathname===ctx.route && visible(current) &&
@@ -546,7 +568,7 @@
         if (property.startsWith('--')) panel.style.setProperty(property,value)
         else panel.style[property]=value
       }
-      document.body.append(panel)
+      (ctx.viewer || document.body).append(panel)
       panel.showPopover()
       let entries=[], duplicate, buttons=[], query=ctx.query||'', reset
       const focus=button=>{
@@ -608,7 +630,7 @@
       }
       const timer = setInterval(()=>{
         if (updating) return
-        if (!ctx.valid() || location.href!==ctx.page || document.querySelector(dialog+','+menu) ||
+        if (!ctx.valid() || location.href!==ctx.page || ctx.blocked() ||
             !visible(panel) || state(ctx.mark())!==true) finish()
       },100)
       async function finish(choice,row) {
