@@ -20,7 +20,7 @@ The toolbar popup includes **Show views instead of Grok**. It defaults to off. Q
 
 ## Known issue
 
-If you remove a bookmark and quickly save it again, X may still show the previous folder as checked even when the post is missing from that folder. For a new save in this tab, Quickfold shows a dash for any checked folder it hasn’t seen you add since that save. Select it to check again. Quickfold refreshes the folder list once if the check persists and saves only when X reports the folder unchecked. If the dash remains, **Unverified** means Quickfold made no change.
+If you remove a bookmark and quickly save it again, X may still show the previous folder as checked even when the post is missing from that folder. For a new save in this tab, Quickfold shows a dash for any checked folder it hasn’t seen you add since that save. Select it to check again. For a dashed row, Quickfold loads a temporary copy of X’s folder picker when it can identify the account. It saves only if X shows the folder unchecked, then checks again in a fresh copy. Normal saves skip this step. If the dash remains, **Unverified** means Quickfold made no change.
 
 ## Install or update
 

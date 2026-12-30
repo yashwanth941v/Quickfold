@@ -77,7 +77,7 @@
   const storage = globalThis.chrome?.storage
   // Keep color attribution separate from folder state. One key per save
   // lets tabs update different posts without overwriting each other's history.
-  const account=()=>document.querySelector('a[data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"]')
+  const account=(doc=document)=>doc.querySelector('a[data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"]')
     ?.pathname.match(/^\/(\w+)\/?$/)?.[1].toLowerCase() || ''
   let owner=''
   async function colorKey(user,id) {
@@ -436,6 +436,32 @@
       ctx.closed=box
       close.click()
     }
+    // A rapid re-save can leave X's current tab reporting an old check.
+    // Only a disputed selection needs an independent copy of X's folder UI.
+    let frame
+    function freshDialog() {
+      const doc=frame?.contentDocument
+      if (!doc || doc.location.pathname!==ctx.route || !account() || account(doc)!==account() ||
+          ctx.blocked() || location.href!==ctx.page || state(ctx.mark())!==true) return
+      const box=one(all(dialog,doc).filter(visible))
+      if (box && /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box))) return box
+    }
+    async function freshSheet(name) {
+      if (!ctx.valid() || ctx.cancelled || ctx.blocked() || state(ctx.mark())!==true) throw Error()
+      frame?.remove()
+      frame=document.createElement('iframe')
+      frame.inert=true
+      frame.tabIndex=-1
+      frame.setAttribute('aria-hidden','true')
+      frame.setAttribute('sandbox','allow-same-origin allow-scripts')
+      frame.style.cssText='position:fixed;inset:0;width:1100px;height:750px;opacity:0;pointer-events:none;border:0'
+      frame.src=ctx.route
+      document.body.append(frame)
+      return until(ctx,()=>{
+        const box=freshDialog()
+        if (box && one(rows(box).filter(row=>label(row)===name))) return box
+      })
+    }
     // Closing the native dialog releases its overlay, focus trap and scroll lock.
     async function snapshot(box) {
       const confirmed=freshSaves.get(ctx.id)
@@ -445,6 +471,7 @@
         const uncertain=pressed==='true' && confirmed?.has(name)===false
         return {name,pressed,uncertain,checked:!uncertain && pressed==='true'}
       })
+      if (frame) return folders
       closeOwned()
       await until(ctx,ctx.restore)
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
@@ -522,32 +549,25 @@
       if (remove && ctx.valid()) await changeBookmark(ctx,false)
     }
     async function update(choice) {
+      try {
+        return await applyChoice(choice)
+      } finally {
+        frame?.remove()
+        frame=null
+      }
+    }
+    async function applyChoice(choice) {
       choosing=false
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
       if (location.href!==ctx.page || ctx.blocked()) throw Error()
       if (choice.remove) return
-      mask.add('qf-mask')
-      let box=await open()
+      const fresh=choice.uncertain && !!account()
+      if (!fresh) mask.add('qf-mask')
+      const box=fresh ? await freshSheet(choice.name) : await open()
       const {name,pressed,checked,additive}=choice
       const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
       if (choice.uncertain) {
-        // Never toggle a possibly stale positive to try to force a save.
-        for (let i=0;i<20 && find(box,name)?.ariaPressed==='true';i++) {
-          if (!ctx.valid() || ctx.cancelled || !visible(box)) throw Error()
-          await wait(32)
-        }
-        // A mounted sheet can keep the old check indefinitely. Refresh the
-        // read once, while the picker is still active. Never retry a write.
-        if (find(box,name)?.ariaPressed==='true') {
-          await snapshot(box)
-          for (let i=0;i<14;i++) {
-            if (ctx.cancelled || !ctx.valid() || ctx.blocked() || state(ctx.mark())!==true) throw Error()
-            await wait(100)
-          }
-          if (ctx.cancelled || !ctx.valid() || state(ctx.mark())!==true) throw Error()
-          mask.add('qf-mask')
-          box=await open()
-        }
+        // Never toggle a positive, even in a new document.
         if (find(box,name)?.ariaPressed!=='false') {
           const folders=await snapshot(box)
           choosing=true
@@ -562,18 +582,19 @@
       // X may close the native dialog after each change. Re-read its state
       // before every write, especially before releasing an old assignment.
       let current=box
-      const sameSheet=()=>location.pathname===ctx.route && one(ctx.dialogs())===current
+      const sameSheet=()=>fresh ? freshDialog()===current : ctx.inFolder && location.pathname===ctx.route && one(ctx.dialogs())===current
       async function toggle(key,on) {
         const target=find(current,key)
-        if (!ctx.valid() || ctx.cancelled || !ctx.inFolder ||
+        if (!ctx.valid() || ctx.cancelled ||
             (ctx.post.isConnected && (identity(ctx.post,ctx.detail)!==ctx.id || state(ctx.mark())!==true)) ||
             !sameSheet() ||
             target?.getAttribute('aria-pressed')!==String(!on)) throw Error()
         sent=true
         target.click()
-        await wait(380)
+        await wait(fresh ? 850 : 380)
         if (!ctx.valid() || ctx.cancelled) throw Error()
-        if (!visible(current)) {
+        if (fresh) current=await freshSheet(key)
+        else if (!visible(current)) {
           await until(ctx,ctx.restore)
           current=await open()
         }

@@ -369,6 +369,32 @@ async function run(){
  assert(removed===3 && mark.ariaPressed==='false' && !shadow.host.isConnected && !$('.qf-shield'),'Option-Return All Bookmarks removes and closes')
  fail=false
  const priorWrites=writes
+ const profile=document.createElement('a')
+ profile.dataset.testid='AppTabBar_Profile_Link'
+ profile.href='/testAccount'
+ document.body.append(profile)
+ let freshLoads=0, freshChecked=true, wrongAccount=false
+ const src=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'src')
+ Object.defineProperty(HTMLIFrameElement.prototype,'src',{...src,set(path){
+   freshLoads++
+   this.onload=()=>{
+     const doc=this.contentDocument
+     this.contentWindow.history.replaceState(null,'',path)
+     doc.body.innerHTML='<a data-testid="AppTabBar_Profile_Link"></a><div role="dialog">Add to Folder<button>All Bookmarks</button></div>'
+     doc.querySelector('a').href=wrongAccount?'/otherAccount':profile.href
+     for(const name of sets['Demo data']){
+       const row=doc.createElement('button')
+       row.textContent=name
+       row.ariaPressed=String(membership.has(name) || (freshChecked && staleChecks.has(name)))
+       row.onclick=()=>{
+         writes++
+         membership.has(name)?membership.delete(name):membership.add(name)
+       }
+       doc.querySelector('[role=dialog]').append(row)
+     }
+   }
+   src.set.call(this,'/folder-fixture.html')
+ }})
  // X returns a previously checked row even though All Bookmarks was cleared.
  staleChecks.add('Existing')
  staleChecks.add('Places')
@@ -381,9 +407,9 @@ async function run(){
  type('ex')
  assert(folder('Existing').ariaPressed==='mixed' && shadow.querySelector('footer').innerText.includes('Check'),'conflict survives reopening')
  press('Enter')
- await delay(950)
  assert(shadow.querySelector('output').textContent==='Checking X…' && writes===priorWrites,'checking remains visible while waiting for fresh state')
- await delay(1450)
+ await delay(300)
+ assert(freshLoads===1 && !$('iframe'),'positive fresh check releases its frame')
  assert(writes===priorWrites && !membership.size && !document.querySelector('[role=status]'),'stale check causes no write or toast')
  assert(shadow.host.isConnected && shadow.activeElement===folder('Existing') && shadow.querySelector('output').textContent==='Unverified' && folder('Existing').ariaPressed==='mixed','persistent conflict keeps focus and shows retry')
  press('ArrowDown')
@@ -397,11 +423,18 @@ async function run(){
  await delay(550)
  assert(writes===priorWrites+1 && !membership.has('Existing') && membership.has('Sample'),'move never clears an uncertain folder')
  await start()
+ assert(freshLoads===1,'ordinary folder actions never use a fresh sheet')
+ freshChecked=false
+ wrongAccount=true
+ folder('Existing').click()
+ await delay(3650)
+ assert(writes===priorWrites+1 && !$('iframe'),'different account cannot write and releases frame')
+ wrongAccount=false
+ await start()
  folder('Existing').dispatchEvent(new MouseEvent('click',{altKey:true}))
- await delay(1000)
- assert(writes===priorWrites+1,'no premature toggle while X still reports saved')
+ await delay(1250)
+ assert(freshLoads===4 && !$('iframe') && staleChecks.has('Existing'),'independent read and confirmation while original picker remains stale')
  staleChecks.delete('Existing')
- await delay(1800)
  assert(writes===priorWrites+2 && folder('Existing').ariaPressed==='true' && membership.has('Existing'),'confirmed missing row saves once and becomes checked')
  escape()
  await delay(80)
@@ -415,6 +448,8 @@ async function run(){
  assert(folder('Existing').ariaPressed==='mixed' && folder('Sample').ariaPressed==='true' && writes===priorWrites+2,'stale check cannot return after a negative read or affect other folders')
  escape()
  await delay(70)
+ Object.defineProperty(HTMLIFrameElement.prototype,'src',src)
+ profile.remove()
  await shortcuts()
  document.title='PASS Quickfold'
 }
