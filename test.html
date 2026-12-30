@@ -128,8 +128,10 @@ chrome.storage={local:{
 function key(el,key){el.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}))}
 async function start() {
  key(mark,'ArrowDown')
- await delay(mode==="Late"?1100:mode==="Empty"?3700:130)
- if(!shadow?.host.isConnected)throw Error('missing picker '+mode+' at write '+writes)
+ const timeout=performance.now()+(mode==='Empty'?6500:mode==='Late'?2000:700)
+ await delay(130)
+ while(!shadow?.host.isConnected && performance.now()<timeout) await delay(40)
+ if(!shadow?.host.isConnected)throw Error('missing picker '+mode+' at write '+writes+' '+JSON.stringify({hidden:document.hidden,focus:document.hasFocus(),sheet:!!document.querySelector('[role=dialog]'),shield:!!document.querySelector('.qf-shield'),panel:!!document.querySelector('.qf-panel'),path:location.pathname}))
  return shadow.activeElement
 }
 async function run(){
@@ -536,7 +538,40 @@ async function shortcuts(){
  viewer.append(post)
  $('#layers').append(viewer)
  post.insertAdjacentHTML('afterbegin','<a href="/demo/status/4"><time>Main</time></a>')
- const background=sibling(4,20)
+ sibling(4,20)
+ let exits=0, sheets=0
+ const monitor=new MutationObserver(records=>{
+   for(const record of records) for(const n of record.removedNodes)
+     if(n===viewer || n.contains(viewer)) exits++
+ })
+ monitor.observe(document.body,{subtree:true,childList:true})
+ const moved=()=>exits++
+ navigation.addEventListener('currententrychange',moved)
+ const src=Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype,'src')
+ Object.defineProperty(HTMLIFrameElement.prototype,'src',{...src,set(value){
+   if(value!=='/i/bookmarks/add/4') return src.set.call(this,value)
+   sheets++
+   this.addEventListener('load',()=>{
+     const doc=this.contentDocument
+     doc.defaultView.history.replaceState(null,'',value)
+     const box=doc.createElement('div')
+     box.role='dialog'
+     box.textContent='Add to Folder All Bookmarks'
+     doc.body.append(box)
+     for(const name of sets['Demo data']){
+       const row=doc.createElement('button')
+       row.ariaPressed=String(membership.has(name))
+       row.textContent=name
+       row.onclick=()=>{
+         writes++
+         membership.has(name)?membership.delete(name):membership.add(name)
+         box.remove()
+       }
+       box.append(row)
+     }
+   },{once:true})
+   src.set.call(this,'/folder-fixture.html')
+ }})
  const extra=document.createElement('div')
  extra.role='dialog'
  document.body.append(extra)
@@ -582,37 +617,23 @@ async function shortcuts(){
  const total=saves, count=writes
  mark.click()
  await delay(330)
- assert(saves===total+1 && shadow.host.isConnected && !$('.dim') && !viewer.isConnected,'new save survives media viewer replacement')
+ assert(saves===total+1 && shadow.host.isConnected && !$('.dim') && viewer.isConnected,'new save keeps the original viewer')
  shadow.querySelector('section button').click()
  await delay(800)
- assert(writes===count+1 && membership.size===1 && location.href===initial && !$('.dim'),'folder assignment survives viewer replacement')
+ assert(writes===count+1 && membership.size===1 && location.href===initial && !$('.dim'),'folder assignment preserves the viewer')
  mark.click()
  await delay(320)
  assert(shadow.host.isConnected && shadow.querySelector('section button').ariaPressed==='true' && removed===prior,'saved media reopens with verified folder')
  shadow.querySelectorAll('section button')[1].dispatchEvent(new MouseEvent('click',{altKey:true}))
  await delay(800)
- assert(shadow.host.matches(':popover-open') && membership.size===2 && writes===count+2,'Option selection stays open after viewer replacement')
+ assert(shadow.host.matches(':popover-open') && membership.size===2 && writes===count+2,'Option selection keeps the same viewer')
  await closePicker()
 
- // X can dismiss the viewer completely, leaving the post behind it.
  exitViewer=true
- let opens=0
- const media=document.createElement('a')
- media.href=initial
- media.textContent='Photo'
- media.onclick=e=>{
-   e.preventDefault()
-   opens++
-   route(initial)
-   const next=viewer.cloneNode(false)
-   next.append(post)
-   $('#layers').append(next)
- }
- background.append(media)
  const previousWrites=writes
  mark.click()
  await delay(320)
- assert(shadow.host.matches(':popover-open') && location.href===initial && opens===1,'return to exact media after X exits to detail')
+ assert(shadow.host.matches(':popover-open') && location.href===initial && viewer.isConnected,'viewer stays mounted while editing')
  shadow.querySelector('section button').click()
  await delay(950)
  assert(membership.size===1 && writes===previousWrites+1 && removed===prior && mark.isConnected && location.href===initial,'uncheck one folder and stay in viewer with bookmark intact')
@@ -629,13 +650,10 @@ async function shortcuts(){
  await delay(60)
  assert(removed===prior+1 && !shadow.host.isConnected,'ambiguous media edit cannot fall through to native unsave')
  duplicate.remove()
- const opened=opens
- media.href='/demo/status/4/photo/2'
- mark.click()
- await delay(200)
- key(document.body,'Escape')
- await delay(120)
- assert(opens===opened && removed===prior+1 && writes===previousWrites+1,'never substitute a different photo or write to the background post')
+ assert(sheets>0 && exits===0 && viewer.isConnected && !document.querySelector('iframe'),'no viewer detach, top navigation or frame leak')
+ monitor.disconnect()
+ navigation.removeEventListener('currententrychange',moved)
+ Object.defineProperty(HTMLIFrameElement.prototype,'src',src)
 }
-run().catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
+(params.has('viewerOnly')?shortcuts().then(()=>document.title='PASS Quickfold'):run()).catch(e=>{document.title='FAIL Quickfold '+e.message;$('#log').textContent+=e.stack})
 </script>

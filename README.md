@@ -2,7 +2,7 @@
 
 Click the bookmark on a timeline, a post detail page, or in the media viewer sidebar to save a new post or edit a saved one. Dismiss the picker to keep the bookmark. Only X shows bookmark notifications.
 
-In the media viewer, uncheck a folder to keep the post in All Bookmarks, or uncheck All Bookmarks to remove it everywhere. If X closes the viewer while loading folders, Quickfold looks for the exact media link to reopen it. If it cannot verify the same post, it stops.
+In the media viewer, uncheck a folder to keep the post in All Bookmarks, or uncheck All Bookmarks to remove it everywhere. Quickfold loads X’s Add to Folder page in a temporary same-origin frame so the original photo stays open. If folders cannot load, All Bookmarks remains available as long as the same saved post is visible.
 
 The bookmark turns violet on hover. New Quickfold saves stay violet across tabs and reloads in the same browser profile while X shows the post as bookmarked. Earlier bookmarks keep X’s color. If the X profile link is unavailable, color history stays in the tab.
 
@@ -12,7 +12,7 @@ The bookmark turns violet on hover. New Quickfold saves stay violet across tabs 
 - Click a checked folder to leave just that folder. Uncheck **All Bookmarks** to unsave everywhere. This also works with Option-click or Option-Return and always closes the picker.
 - Type to jump to a folder without filtering. ↑ ↓ or Control-P/N move focus. Hold either arrow to cycle through the list. From the first folder, ↑ focuses All Bookmarks. Home or ⌘↑ reaches it from anywhere. Option-↑/↓ pages through long lists. Return saves to one folder or unchecks the selected folder. Escape closes.
 
-The picker opens once X supplies the folder rows and dismisses its own sheet. A slow connection can delay opening. Quickfold rechecks each choice in X before applying it.
+The picker opens once X supplies the folder rows. A slow connection can delay opening. Quickfold rechecks each choice in X before applying it.
 
 Moves use separate X actions. If interrupted, the post may remain in multiple folders. Reopen the picker to check.
 
@@ -28,13 +28,14 @@ In a Chromium extensions manager enable developer mode and load the unpacked `ex
 
 ## Scope
 
-Uses the English X timeline and post detail pages, native bookmark control, and Share → Bookmark to Folder. No direct network requests or credentials. Quickfold stores the views preference and one local marker per Quickfold save, keyed by a hash of the X handle and post ID. It removes the marker when it observes an unsave. Changing handles or browser profiles starts a separate color history. No post text or folder names are written to disk. The tab temporarily tracks fresh bookmark IDs and folder names confirmed since each save in memory. Reloading clears this protection, and existing bookmarks rely on X’s displayed state. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
+Uses the English X timeline and post detail pages, native bookmark control, and Share → Bookmark to Folder. The media viewer uses X’s own folder page. No direct API calls or credentials. Quickfold stores the views preference and one local marker per Quickfold save, keyed by a hash of the X handle and post ID. It removes the marker when it observes an unsave. Changing handles or browser profiles starts a separate color history. No post text or folder names are written to disk. The tab temporarily tracks fresh bookmark IDs and folder names confirmed since each save in memory. Reloading clears this protection, and existing bookmarks rely on X’s displayed state. The extension checks the rendered state, which cannot guarantee server persistence or detect concurrent edits in another tab. If X changes its controls, an operation may be unconfirmed. Verify it in X before trying again. A removed post may disappear before X exposes the updated button.
 
 ## Browser tests
 
 Run `python3 -m http.server 8372 --bind 127.0.0.1` from the repository root. Keep the tab in front until the title says PASS.
 
 - [Synthetic interaction suite](http://127.0.0.1:8372/test.html) covers Home, detail and media viewer shortcuts, save, dismissal, folder assignment and unassignment, removal, stale actions, rapid input, delayed folders and failures. The bottom controls switch between fixtures.
+- [Media regression tests](http://127.0.0.1:8372/test.html?viewerOnly) exercise the picker and assert zero viewer removals and zero top-level navigations during edits.
 - [Layout checks](http://127.0.0.1:8372/matrix.html) compare three widths in light and dark modes with demo and worst-case labels.
 
 Use only synthetic posts for write tests. On live X check the edit hint and settings without changing bookmarks.

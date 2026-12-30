@@ -77,7 +77,7 @@
   const storage = globalThis.chrome?.storage
   // Keep color attribution separate from folder state. One key per save
   // lets tabs update different posts without overwriting each other's history.
-  const account=()=>document.querySelector('a[data-testid="AppTabBar_Profile_Link"]')
+  const account=()=>document.querySelector('a[data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"]')
     ?.pathname.match(/^\/(\w+)\/?$/)?.[1].toLowerCase() || ''
   let owner=''
   async function colorKey(user,id) {
@@ -207,46 +207,26 @@
     // The media sidebar is itself a dialog. Only exempt the containing
     // viewer for this exact post, never a composer or a second modal.
     const viewer=mediaId()===id ? post.closest(dialog) : null
-    const mediaPath=location.pathname
-    const entry=viewer && window.navigation?.currentEntry
-    const parent=entry && window.navigation.entries().find(item=>
-      item.sameDocument && item.index===entry.index-1)
-    const atParent=()=>viewer && (statusId(location.pathname)===id ||
-      (parent && window.navigation.currentEntry.key===parent.key && location.href===parent.url))
+    const media=!!mediaId()
+    if (media && (!viewer || id!==detail)) return
     const ctx={post,id,page,route,viewer,detail,rect:el.getBoundingClientRect(),
       dialogs:()=>all(dialog).filter(box=>box!==ctx.viewer),
       blocked:()=>ctx.dialogs().length || document.querySelector(menu),
       mark:()=>getMark(ctx.post),
-      valid:()=>!document.hidden && user===account() &&
-        (location.href===page || location.pathname===route || (ctx.returning && atParent())) &&
-        (ctx.inFolder || (ctx.post.isConnected && (!ctx.viewer || ctx.viewer.contains(ctx.post)) && identity(ctx.post,detail)===id))
+      valid:()=>!document.hidden && user===account() && (viewer
+        ? location.href===page && viewer.isConnected && viewer.contains(post) && identity(post,detail)===id
+        : (location.href===page || location.pathname===route) &&
+          (ctx.inFolder || (ctx.post.isConnected && identity(ctx.post,detail)===id)))
     }
-    // X can replace the entire viewer while the native folder sheet is open.
-    // Resume only on the original page with one matching, saved post.
     ctx.restore=()=>{
-      if (document.querySelector(menu)) return false
-      // A sheet opened from a photo can replace the viewer's history entry.
-      // Follow only the original media link, never a background bookmark.
-      if (location.href!==page) {
-        if (!ctx.returning || !atParent() || ctx.reopened || document.querySelector(dialog)) return false
-        const link=one(all('article a[href*="/status/"]').filter(a=>
-          visible(a) && a.origin===location.origin && a.pathname===mediaPath &&
-          !a.target && !a.hasAttribute('download') && identity(a.closest('article'),null)===id))
-        if (!link) return false
-        ctx.reopened=true
-        link.click()
-        return false
-      }
-      const root=viewer ? one(all(dialog)) : document
-      if (!root || (!viewer && document.querySelector(dialog))) return false
+      if (location.href!==page || ctx.blocked()) return false
+      const root=document
       const matches=article=>visible(article) && identity(article,detail)===id && state(getMark(article))===true
       const next=root.contains(ctx.post) && matches(ctx.post) ? ctx.post :
         one(all('article',root).filter(article=>!article.parentElement.closest('article,aside') && matches(article)))
       if (!next) return false
       ctx.post=next
-      if (viewer) ctx.viewer=root
       ctx.rect=ctx.mark().getBoundingClientRect()
-      ctx.returning=false
       ctx.inFolder=false
       return true
     }
@@ -393,7 +373,37 @@
       if (e.type==='keydown' && e.key!=='Escape') return
       ctx.cancelled = true
     }
+    // X replaces the photo viewer when Share opens Add to Folder. Render
+    // that same native page in its own browsing context for media only.
+    let frame
+    const frameDialog=()=>{
+      const doc=frame?.contentDocument
+      if (!doc || doc.location.pathname!==ctx.route || ctx.blocked() || state(ctx.mark())!==true) return
+      const profile=doc.querySelector('a[data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"]')
+      if (profile && account() && profile.pathname.slice(1).toLowerCase()!==account()) return
+      const box=one(all(dialog,doc).filter(visible))
+      if (box && /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box))) return box
+    }
+    async function mediaSheet() {
+      if (!ctx.valid() || ctx.cancelled || ctx.blocked() || state(ctx.mark())!==true) throw Error()
+      frame?.remove()
+      frame=document.createElement('iframe')
+      frame.inert=true
+      frame.tabIndex=-1
+      frame.setAttribute('aria-hidden','true')
+      frame.setAttribute('sandbox','allow-same-origin allow-scripts')
+      frame.style.cssText='position:fixed;inset:0;width:1100px;height:750px;opacity:0;pointer-events:none;border:0'
+      frame.src=ctx.route
+      document.body.append(frame)
+      const box=await until(ctx,()=>{
+        const sheet=frameDialog()
+        if (sheet && rows(sheet).length) return sheet
+      })
+      ctx.inFolder=true
+      return box
+    }
     async function open() {
+      if (ctx.viewer) return frameDialog() || mediaSheet()
       const button = one(own(ctx.post,share).filter(visible))
       if (!button || location.href!==ctx.page || ctx.blocked()) throw Error()
       button.click()
@@ -401,8 +411,6 @@
       if (!ctx.valid() || ctx.cancelled) throw Error()
       ctx.menuStyle=measureMenu(item)
       if (state(ctx.mark())!==true) throw Error()
-      ctx.reopened=false
-      ctx.sourceKey=ctx.viewer && window.navigation?.currentEntry?.key
       ctx.inFolder=true
       item.click()
       ctx.closed=null
@@ -410,7 +418,8 @@
         /Add to Folder/i.test(label(box)) && /All Bookmarks/i.test(label(box)) &&
         (rows(box).length || /Create a new Bookmark Folder/i.test(label(box))))))
       // X sends the shell before folder rows. Never paint that intermediate state.
-      for (let i=0;i<100 && !rows(owned).length;i++) {
+      const deadline=performance.now()+3200
+      while (performance.now()<deadline && !rows(owned).length) {
         if (!ctx.valid() || ctx.cancelled || !visible(owned)) throw Error()
         await wait(32)
       }
@@ -423,13 +432,7 @@
       const close=one(all(':is(button,[role=button]):is([aria-label="Close" i],[data-testid="app-bar-close"])',box).filter(visible))
       if (!close) return
       ctx.closed=box
-      ctx.returning=true
-      // Prefer the exact in-document viewer entry if X pushed the folder route.
-      const nav=window.navigation
-      const back=ctx.viewer && nav?.entries().find(entry=>entry.sameDocument &&
-        entry.index===nav.currentEntry.index-1 && entry.key===ctx.sourceKey && entry.url===ctx.page)
-      if (back) history.back()
-      else close.click()
+      close.click()
     }
     // Closing the native dialog releases its overlay, focus trap and scroll lock.
     async function snapshot(box) {
@@ -440,6 +443,7 @@
         const uncertain=pressed==='true' && confirmed?.has(name)===false
         return {name,pressed,uncertain,checked:!uncertain && pressed==='true'}
       })
+      if (ctx.viewer) return folders
       closeOwned()
       await until(ctx,ctx.restore)
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
@@ -492,12 +496,24 @@
     }
     document.addEventListener('focus',onFocus,true)
     releaseToolbar()
-    portals.observe(document.body,{subtree:true,childList:true})
-    mask.add('qf-mask')
+    if (!ctx.viewer) {
+      portals.observe(document.body,{subtree:true,childList:true})
+      mask.add('qf-mask')
+    }
     window.addEventListener('keydown',interrupt,true)
     window.addEventListener('pointerdown',interrupt,true)
     try {
-      const initial = await snapshot(await open())
+      let initial
+      if (ctx.viewer) {
+        ctx.menuStyle={fontFamily:getComputedStyle(ctx.mark()).fontFamily,fontSize:'15px',fontWeight:'700',
+          lineHeight:'20px','--row-height':'40px','--row-radius':'11px','--inset':'12px'}
+        try { initial=await snapshot(await open()) }
+        catch {
+          if (ctx.cancelled || !ctx.valid() || ctx.blocked() || state(ctx.mark())!==true) throw Error()
+          frame?.remove()
+          initial=[]
+        }
+      } else initial=await snapshot(await open())
       choosing = true
       remove=await picker(initial,ctx,update)
     } catch {
@@ -505,7 +521,8 @@
     } finally {
       window.removeEventListener('keydown',interrupt,true)
       window.removeEventListener('pointerdown',interrupt,true)
-      closeOwned()
+      frame?.remove()
+      if (!ctx.viewer) closeOwned()
       for (let i=0;i<15 && ctx.valid() && (owned?.isConnected || location.pathname===ctx.route);i++) await wait(20)
       portals.disconnect()
       for (const el of dimmers) el.classList.remove('qf-dimmer')
@@ -521,7 +538,7 @@
       if (!ctx.valid() || state(ctx.mark())!==true) throw Error()
       if (location.href!==ctx.page || ctx.blocked()) throw Error()
       if (choice.remove) return
-      mask.add('qf-mask')
+      if (!ctx.viewer) mask.add('qf-mask')
       const box=await open()
       const {name,pressed,checked,additive}=choice
       const find = (panel,key)=>one(rows(panel).filter(el=>label(el)===key))
@@ -545,26 +562,24 @@
       // X may close the native dialog after each change. Re-read its state
       // before every write, especially before releasing an old assignment.
       let current=box
+      const sameSheet=()=>ctx.viewer ? frameDialog()===current :
+        location.pathname===ctx.route && one(ctx.dialogs())===current
       async function toggle(key,on) {
         const target=find(current,key)
         if (!ctx.valid() || ctx.cancelled || !ctx.inFolder ||
             (ctx.post.isConnected && (identity(ctx.post,ctx.detail)!==ctx.id || state(ctx.mark())!==true)) ||
-            location.pathname!==ctx.route || one(ctx.dialogs())!==current ||
+            !sameSheet() ||
             target?.getAttribute('aria-pressed')!==String(!on)) throw Error()
         sent=true
-        ctx.returning=true
         target.click()
-        // If X dropped the viewer, start restoring it immediately. Keep the
-        // readback delay so we don't check the folder before the write settles.
-        if (ctx.viewer && !visible(current) && ctx.valid() && !ctx.cancelled) ctx.restore()
         await wait(380)
         if (!ctx.valid() || ctx.cancelled) throw Error()
-        if (!visible(current)) {
+        if (ctx.viewer) current=await mediaSheet()
+        else if (!visible(current)) {
           await until(ctx,ctx.restore)
           current=await open()
         }
-        await until(ctx,()=>location.pathname===ctx.route && visible(current) &&
-          one(ctx.dialogs())===current && find(current,key)?.getAttribute('aria-pressed')===String(on))
+        await until(ctx,()=>visible(current) && sameSheet() && find(current,key)?.getAttribute('aria-pressed')===String(on))
         const confirmed=freshSaves.get(ctx.id)
         if (on) confirmed?.add(key)
         else confirmed?.delete(key)
@@ -576,12 +591,10 @@
         await toggle(key,false)
         if (!selected(find(current,name))) throw Error()
       }
-      // Ordinary selections close the picker too. Finish restoring the viewer
-      // before releasing the shield even when no more rows will be drawn.
-      const folders=additive || ctx.viewer ? await snapshot(current) : null
+      const folders=additive ? await snapshot(current) : null
       sent=false
       choosing=true
-      return additive ? folders : null
+      return folders
     }
   }
   // Measure layout before X unmounts Share. offsetWidth/Height ignore its opening transform.
@@ -759,10 +772,6 @@
           try {
             const folders=await update(choice)
             if (folders && !ctx.cancelled && ctx.valid()) {
-              if (!panel.isConnected) {
-                (ctx.viewer || document.body).append(panel)
-                panel.showPopover()
-              }
               query=''
               panel.removeAttribute('aria-busy')
               updating=false
@@ -800,7 +809,7 @@
         }
         if (!fragment.children.length) {
           const msg=document.createElement('small')
-          msg.textContent='No folders to show'
+          msg.textContent=ctx.viewer?'Folders unavailable':'No folders to show'
           fragment.append(msg)
         }
         list.replaceChildren(fragment)
